@@ -1,0 +1,271 @@
+"""The `docwiki` command."""
+
+from __future__ import annotations
+
+import argparse
+import logging
+import os
+import shutil
+import sqlite3
+import subprocess
+import sys
+from pathlib import Path
+
+from . import __version__, auth, db, storage
+from .config import get_settings
+
+SERVICE_USER = "docwiki"
+
+
+def _logging() -> None:
+    logging.basicConfig(level=os.environ.get("DOCWIKI_LOG_LEVEL", "INFO"),
+                        format="%(levelname)s %(name)s: %(message)s")
+
+
+def cmd_web(args) -> int:
+    import uvicorn
+
+    settings = get_settings()
+    db.migrate(settings.db_path)
+    uvicorn.run("docwiki.web.app:create_app", factory=True, host=args.host or settings.host,
+                port=args.port or settings.port, log_level="info", proxy_headers=False)
+    return 0
+
+
+def cmd_worker(args) -> int:
+    from . import worker
+
+    if args.once:
+        settings = get_settings()
+        db.migrate(settings.db_path)
+        conn = db.connect(settings.db_path)
+        # Two polls: a file is only taken when unchanged since the poll before.
+        worker.run_once(conn, settings)
+        summary = worker.run_once(conn, settings)
+        print(summary)
+        return 0 if summary["nas_ok"] else 1
+    worker.main()
+    return 0
+
+
+def cmd_migrate(args) -> int:
+    applied = db.migrate(get_settings().db_path)
+    print("applied: " + ", ".join(applied) if applied else "database is up to date")
+    return 0
+
+
+def cmd_create_admin(args) -> int:
+    """Create the login, or give it a new password. Prints a generated password
+    unless --password-file is given, in which case it is written there (0600)."""
+    settings = get_settings()
+    db.migrate(settings.db_path)
+    conn = db.connect(settings.db_path)
+    if args.if_missing and auth.user_count(conn) > 0:
+        print("a login already exists; nothing changed")
+        return 0
+    password = auth.generate_password()
+    auth.set_password(conn, args.username, password, must_change=not args.no_force_change)
+    if args.password_file:
+        path = Path(args.password_file)
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as handle:
+            handle.write(f"username: {args.username}\npassword: {password}\n")
+        os.chmod(path, 0o600)
+        print(f"login '{args.username}' set; password written to {path}")
+    else:
+        print(f"username: {args.username}\npassword: {password}")
+    return 0
+
+
+def cmd_backup(args) -> int:
+    """SQLite online backup to /data/backups (safe while the app is running)."""
+    settings = get_settings()
+    status = storage.check_data(settings)
+    if not status.ok:
+        print(f"backup skipped, NAS unavailable: {status.reason}", file=sys.stderr)
+        return 1
+    from datetime import datetime
+
+    settings.backups_dir.mkdir(exist_ok=True)
+    settings.work_dir.mkdir(parents=True, exist_ok=True)
+    name = f"docwiki-{datetime.now():%Y%m%d-%H%M%S}.db"
+    local = settings.work_dir / name
+    source = db.connect(settings.db_path)
+    target = sqlite3.connect(local)
+    try:
+        source.backup(target)
+        check = target.execute("PRAGMA quick_check").fetchone()[0]
+    finally:
+        target.close()
+        source.close()
+    if check != "ok":
+        local.unlink(missing_ok=True)
+        print(f"backup failed its integrity check: {check}", file=sys.stderr)
+        return 1
+    try:
+        storage.copy_into_data(local, settings.backups_dir / name)
+    finally:
+        local.unlink(missing_ok=True)
+    backups = sorted(settings.backups_dir.glob("docwiki-*.db"))
+    for old in backups[: -args.keep]:
+        old.unlink()
+    print(f"backup written: {settings.backups_dir / name} (keeping the newest {args.keep})")
+    return 0
+
+
+def _drop_to_service_user() -> str:
+    """`docwiki doctor` is usually run as root; the answers that matter are the
+    service user's, so become that user when it exists."""
+    if os.geteuid() != 0:
+        return ""
+    import pwd
+
+    try:
+        user = pwd.getpwnam(SERVICE_USER)
+    except KeyError:
+        return ""
+    os.setgroups([])
+    os.setgid(user.pw_gid)
+    os.setuid(user.pw_uid)
+    return f"(checked as user {SERVICE_USER}, uid {user.pw_uid})"
+
+
+def _owner(path: Path) -> str:
+    import grp
+    import pwd
+
+    stat = path.stat()
+    try:
+        user = pwd.getpwuid(stat.st_uid).pw_name
+    except KeyError:
+        user = "?"
+    try:
+        group = grp.getgrgid(stat.st_gid).gr_name
+    except KeyError:
+        group = "?"
+    return f"{stat.st_uid}:{stat.st_gid} ({user}:{group}) mode {stat.st_mode & 0o7777:o}"
+
+
+def cmd_doctor(args) -> int:
+    settings = get_settings()  # read the env file while still root
+    note = _drop_to_service_user()
+    failures = 0
+
+    def report(level: str, what: str, detail: str = "") -> None:
+        nonlocal failures
+        if level == "FAIL":
+            failures += 1
+        print(f"[{level:4}] {what}" + (f": {detail}" if detail else ""))
+
+    print(f"docwiki {__version__} doctor {note}".rstrip())
+
+    # OCR tools
+    for tool in ("tesseract", "ocrmypdf", "pdftoppm", "pdftotext", "gs"):
+        path = shutil.which(tool)
+        report("ok" if path else "FAIL", f"{tool} installed", path or "not found on PATH")
+    if shutil.which("tesseract"):
+        out = subprocess.run(["tesseract", "--list-langs"], capture_output=True, text=True)
+        installed = set((out.stdout + out.stderr).split())
+        for lang in settings.languages:
+            report("ok" if lang in installed else "FAIL", f"tesseract language '{lang}'",
+                   "" if lang in installed else f"install tesseract-ocr-{lang}")
+
+    # Data directory
+    status = storage.check_data(settings)
+    data = settings.data_dir
+    report("ok" if status.exists else "FAIL", f"{data} exists")
+    if status.exists:
+        if status.mounted:
+            report("ok", f"{data} is a mount")
+        else:
+            report("FAIL" if settings.require_mount else "warn", f"{data} is a mount",
+                   "no: it is a plain directory on this machine's disk. On the Proxmox host: "
+                   "pct set <ctid> -mp0 /mnt/pve/nas/docwiki,mp=/data")
+        if status.mounted or not settings.require_mount:
+            report("ok" if status.writable else "FAIL", f"{data} writable by uid {os.getuid()}",
+                   "" if status.writable else
+                   f"{status.reason}. On the Proxmox host: chown -R 100990:100990 /mnt/pve/nas/docwiki "
+                   "(or set the NAS export to map all users to the owner of the folder)")
+            try:
+                for path in [data] + [data / name for name in storage.SUBDIRS]:
+                    if not path.exists():
+                        report("warn", f"{path} missing", "created by the worker once /data is writable")
+                        continue
+                    owner = _owner(path)
+                    nobody = path.stat().st_uid == 65534 or path.stat().st_gid == 65534
+                    report("warn" if nobody else "ok", f"owner of {path}", owner + (
+                        " <- 'nobody': the host's root or an unmapped NFS user. Use chown 100990:100990 on the "
+                        "host or the NAS map-all option; for NFSv4 also set the same Domain in /etc/idmapd.conf "
+                        "on the host and the NAS" if nobody else ""))
+            except OSError as exc:
+                report("FAIL", "reading ownership", str(exc))
+            if status.free_bytes is not None:
+                low = status.free_bytes < 1024**3
+                report("warn" if low else "ok", f"free space on {data}", storage.human_bytes(status.free_bytes))
+
+    # Database
+    try:
+        conn = db.connect(settings.db_path)
+        check = conn.execute("PRAGMA quick_check").fetchone()[0]
+        version = db.schema_version(conn)
+        report("ok" if check == "ok" else "FAIL", f"database {settings.db_path}", f"{check}, schema {version}")
+        documents = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
+        report("ok", "documents", str(documents))
+        if auth.user_count(conn) == 0 and settings.auth_enabled:
+            report("warn", "login", "no login exists yet: run `docwiki create-admin`")
+        conn.close()
+        if status.exists and status.mounted and os.stat(settings.db_path).st_dev == os.stat(data).st_dev:
+            report("FAIL", "database location", "the database is on the NAS mount; it must be on local disk")
+        free = shutil.disk_usage(settings.db_path.parent).free
+        report("warn" if free < 512 * 1024**2 else "ok", f"free space on {settings.db_path.parent}",
+               storage.human_bytes(free))
+    except (sqlite3.Error, OSError) as exc:
+        report("FAIL", f"database {settings.db_path}", str(exc))
+
+    # Claude
+    if settings.anthropic_api_key:
+        report("ok", "ANTHROPIC_API_KEY", "set")
+    else:
+        report("warn", "ANTHROPIC_API_KEY",
+               f"not set: running with Tesseract only. Add it in {settings.env_file} and restart the services")
+
+    print("\nall checks passed" if failures == 0 else f"\n{failures} check(s) failed")
+    return 1 if failures else 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="docwiki", description="DocWiki: document wiki with OCR")
+    parser.add_argument("--version", action="version", version=__version__)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    web = sub.add_parser("web", help="run the web interface")
+    web.add_argument("--host")
+    web.add_argument("--port", type=int)
+    web.set_defaults(func=cmd_web)
+
+    worker = sub.add_parser("worker", help="run the background worker")
+    worker.add_argument("--once", action="store_true", help="poll and process what is due, then exit")
+    worker.set_defaults(func=cmd_worker)
+
+    sub.add_parser("migrate", help="create or upgrade the database").set_defaults(func=cmd_migrate)
+
+    admin = sub.add_parser("create-admin", help="create the login or reset its password")
+    admin.add_argument("--username", default="admin")
+    admin.add_argument("--password-file", help="write the generated password here instead of printing it")
+    admin.add_argument("--if-missing", action="store_true", help="do nothing when a login already exists")
+    admin.add_argument("--no-force-change", action="store_true", help="don't require a new password at first login")
+    admin.set_defaults(func=cmd_create_admin)
+
+    backup = sub.add_parser("backup", help="online backup of the database to /data/backups")
+    backup.add_argument("--keep", type=int, default=14)
+    backup.set_defaults(func=cmd_backup)
+
+    sub.add_parser("doctor", help="check the installation").set_defaults(func=cmd_doctor)
+
+    args = parser.parse_args(argv)
+    _logging()
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

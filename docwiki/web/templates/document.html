@@ -1,0 +1,92 @@
+{% extends "base.html" %}
+{% block title %}{{ doc.title }} · DocWiki{% endblock %}
+{% block main_class %}wide{% endblock %}
+{% block content %}
+<div class="doc-head">
+  <h1>{{ doc.title }}</h1>
+  {% if doc.status in ("pending", "processing") %}{% include "_doc_status.html" %}
+  {% elif doc.status == "error" %}<span class="badge error">error</span>{% endif %}
+</div>
+{% if doc.status == "error" %}<p class="note bad">Processing failed: {{ doc.error }}</p>
+{% elif doc.error %}<p class="note warn">{{ doc.error }}</p>{% endif %}
+
+<div class="doc">
+  <section class="viewer" aria-label="Scan">
+    {% if not nas.ok %}
+      <p class="empty">The scan is on the NAS, which is unavailable.</p>
+    {% elif doc.archive_path %}
+      <div id="scan" class="scan" tabindex="0">
+        {% for n in range(1, [doc.page_count, 1]|max + 1) %}
+        <img id="scan-{{ n }}" src="/documents/{{ doc.id }}/page/{{ n }}" alt="Page {{ n }} of the scan" loading="lazy">
+        {% endfor %}
+      </div>
+    {% elif doc.media_type in ("image/jpeg", "image/png") %}
+      <img src="/documents/{{ doc.id }}/original" alt="Scan of {{ doc.title }}">
+    {% else %}
+      <p class="empty">No preview until the document has been processed.</p>
+    {% endif %}
+    <p class="files">
+      <a href="/documents/{{ doc.id }}/original">Original ({{ doc.original_name }}, {{ doc.size_bytes|bytes }})</a>
+      {% if doc.archive_path %}· <a href="/documents/{{ doc.id }}/archive">Searchable PDF</a>{% endif %}
+    </p>
+  </section>
+
+  <section class="side">
+    <details open>
+      <summary>Details</summary>
+      {% include "_meta_form.html" %}
+    </details>
+
+    <div class="text-head">
+      <h2>Transcription</h2>
+      <div class="toggle" role="group" aria-label="Which text to show">
+        <button type="button" data-show="corrected" {% if has_corrected %}aria-pressed="true"{% else %}disabled title="No corrected text yet"{% endif %}>Corrected</button>
+        <button type="button" data-show="raw" {% if not has_corrected %}aria-pressed="true"{% endif %}>Raw OCR</button>
+      </div>
+    </div>
+    <div id="pages" class="{{ 'show-corrected' if has_corrected else 'show-raw' }}">
+      {% for page in pages %}
+      <article class="page">
+        <header>
+          {% if doc.archive_path %}<a href="#scan-{{ page.page_no }}" data-page="{{ page.page_no }}">Page {{ page.page_no }}</a>
+          {% else %}Page {{ page.page_no }}{% endif %}
+          {% if page.source == "text_layer" %}<span class="badge">text layer</span>
+          {% elif page.confidence is none %}<span class="badge">no text found</span>
+          {% else %}<span class="badge {{ 'low' if page.confidence < threshold else 'done' }}"
+                         title="Mean Tesseract word confidence">confidence {{ page.confidence|round|int }}</span>{% endif %}
+        </header>
+        <pre class="raw">{{ page.raw_text or "(empty)" }}</pre>
+        <pre class="corrected">{{ page.corrected_text or page.raw_text or "(empty)" }}</pre>
+      </article>
+      {% else %}
+      <p class="empty">{% if doc.status in ("pending", "processing") %}Waiting for OCR…{% else %}No text.{% endif %}</p>
+      {% endfor %}
+    </div>
+
+    <form method="post" action="/documents/{{ doc.id }}/reprocess" class="reprocess">
+      <button {% if doc.status in ("pending", "processing") or not nas.ok %}disabled{% endif %}>Reprocess</button>
+      <label class="check"><input type="checkbox" name="force_ocr" value="1"> Ignore the PDF's own text and OCR every page</label>
+      <p class="hint">Runs extraction again and replaces the raw text. SHA-256 <code>{{ doc.sha256[:16] }}…</code>, added {{ doc.created_at[:10] }} by {{ doc.source }}.</p>
+    </form>
+  </section>
+</div>
+<script>
+  document.querySelectorAll(".toggle button").forEach(function (button) {
+    button.addEventListener("click", function () {
+      document.getElementById("pages").className = "show-" + button.dataset.show;
+      document.querySelectorAll(".toggle button").forEach(function (other) {
+        other.setAttribute("aria-pressed", other === button ? "true" : "false");
+      });
+    });
+  });
+  // "Page n" scrolls the scan to that page, inside its own pane.
+  document.querySelectorAll("a[data-page]").forEach(function (link) {
+    link.addEventListener("click", function (event) {
+      var image = document.getElementById("scan-" + link.dataset.page);
+      if (!image) return;
+      event.preventDefault();
+      image.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    });
+  });
+</script>
+{% endblock %}

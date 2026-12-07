@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}DocWiki{% endblock %}</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <script src="/static/htmx.min.js" defer></script>
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/">DocWiki</a>
+  {% if user %}
+  <nav>
+    <a href="/" {% if request.url.path == "/" %}aria-current="page"{% endif %}>Search</a>
+    <a href="/upload" {% if request.url.path == "/upload" %}aria-current="page"{% endif %}>Upload</a>
+    <a href="/status" {% if request.url.path == "/status" %}aria-current="page"{% endif %}>Status</a>
+  </nav>
+  {% if auth_enabled %}
+  <form method="post" action="/logout" class="logout"><button class="link">Log out</button></form>
+  {% endif %}
+  {% endif %}
+</header>
+{% if user and not nas.ok %}
+<div class="banner bad" role="alert">
+  <strong>NAS unavailable.</strong> {{ nas.reason }}.
+  Search still works; scans can't be shown and new documents wait until it is back.
+  <a href="/status">Details</a>
+</div>
+{% endif %}
+{% if flash %}<div class="banner good">{{ flash }}</div>{% endif %}
+<main class="{% block main_class %}{% endblock %}">
+{% block content %}{% endblock %}
+</main>
+</body>
+</html>

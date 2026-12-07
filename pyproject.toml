@@ -1,0 +1,29 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "docwiki"
+description = "Self-hosted document wiki: OCR with Tesseract, cleanup and Q&A with Claude"
+requires-python = ">=3.11"
+dynamic = ["version"]
+# Runtime dependencies are pinned in requirements.lock and installed from it.
+
+[project.scripts]
+docwiki = "docwiki.cli:main"
+
+[tool.setuptools.dynamic]
+version = { attr = "docwiki.__version__" }
+
+[tool.setuptools.packages.find]
+include = ["docwiki*"]
+
+[tool.setuptools.package-data]
+docwiki = ["migrations/*.sql", "web/templates/*.html", "web/static/*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "ocr: needs tesseract, ocrmypdf and poppler installed",
+    "live: calls the real Claude API (opt-in: set DOCWIKI_LIVE_TESTS=1 and ANTHROPIC_API_KEY)",
+]

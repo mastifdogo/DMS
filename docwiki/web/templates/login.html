@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Log in · DocWiki{% endblock %}
+{% block main_class %}narrow{% endblock %}
+{% block content %}
+<h1>Log in</h1>
+{% if error %}<p class="note bad">{{ error }}</p>{% endif %}
+{% if no_login %}
+<p class="note warn">No login exists yet. Create one on the machine with <code>docwiki create-admin</code>.</p>
+{% endif %}
+<form method="post" action="/login" class="stack">
+  <label>Username <input name="username" autocomplete="username" autofocus required></label>
+  <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+  <button class="primary">Log in</button>
+</form>
+{% endblock %}

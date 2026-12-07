@@ -1,0 +1,33 @@
+{% if not results %}
+  <p class="empty">
+    {% if q or filters.tag or filters.doc_type or filters.correspondent or filters.date_from or filters.date_to %}
+      Nothing matches. Try fewer words or clear a filter.
+    {% else %}
+      No documents yet. Drop files into the <code>consume</code> folder on the NAS, or <a href="/upload">upload</a> some.
+    {% endif %}
+  </p>
+{% else %}
+<ul class="results">
+  {% for doc in results %}
+  <li>
+    <a class="title" href="/documents/{{ doc.id }}">{{ doc.title }}</a>
+    {% if doc.status != "done" %}<span class="badge {{ doc.status }}">{{ doc.status }}</span>{% endif %}
+    <div class="meta">
+      {{ doc.document_date or doc.created_at[:10] }}
+      {% if doc.correspondent %}· {{ doc.correspondent }}{% endif %}
+      {% if doc.doc_type %}· {{ doc.doc_type }}{% endif %}
+      {% if doc.page_count %}· {{ doc.page_count }} page{{ '' if doc.page_count == 1 else 's' }}{% endif %}
+      {% for tag in tags_by_doc[doc.id] %}<a class="tag" href="/?tag={{ tag|urlencode }}">{{ tag }}</a>{% endfor %}
+    </div>
+    {% if doc.snippet %}<p class="snippet">{{ doc.snippet|highlight }}</p>
+    {% elif doc.summary %}<p class="snippet">{{ doc.summary }}</p>{% endif %}
+  </li>
+  {% endfor %}
+</ul>
+{% if has_more or page > 1 %}
+<p class="pager">
+  {% if page > 1 %}<a href="{{ request.url.include_query_params(page=page - 1) }}">← Newer</a>{% endif %}
+  {% if has_more %}<a href="{{ request.url.include_query_params(page=page + 1) }}">More →</a>{% endif %}
+</p>
+{% endif %}
+{% endif %}

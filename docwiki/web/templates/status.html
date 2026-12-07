@@ -1,0 +1,69 @@
+{% extends "base.html" %}
+{% block title %}Status · DocWiki{% endblock %}
+{% block content %}
+<h1>Status</h1>
+<div class="cards">
+  <section class="card">
+    <h2>NAS ({{ nas.path }})</h2>
+    <dl>
+      <dt>Available</dt><dd><span class="badge {{ 'done' if nas.ok else 'error' }}">{{ 'yes' if nas.ok else 'no' }}</span></dd>
+      <dt>Mounted</dt><dd>{{ 'yes' if nas.mounted else 'no' }}{% if not nas.mounted and not nas.require_mount %} (plain directory; fine for a local run){% endif %}</dd>
+      <dt>Writable</dt><dd>{{ 'yes' if nas.writable else 'no' }}</dd>
+      <dt>Free space</dt><dd>{{ nas.free_bytes|bytes }}{% if nas.total_bytes %} of {{ nas.total_bytes|bytes }}{% endif %}</dd>
+    </dl>
+    {% if not nas.ok %}
+    <p class="note bad">{{ nas.reason }}</p>
+    <p class="hint">On the Proxmox host: <code>pct set &lt;ctid&gt; -mp0 /mnt/pve/nas/docwiki,mp=/data</code> to mount it, and <code>chown -R 100990:100990 /mnt/pve/nas/docwiki</code> (or the NAS's map-all-users option) so it is writable. Then run <code>docwiki doctor</code> in the container.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Worker</h2>
+    <dl>
+      <dt>Running</dt><dd>{% if worker_alive %}<span class="badge done">yes</span>{% else %}<span class="badge error">no</span>
+        {% if worker_age is none %}never seen{% else %}last seen {{ (worker_age / 60)|round|int }} min ago{% endif %}{% endif %}</dd>
+      <dt>Queue</dt><dd>{{ job_counts.queued }} waiting, {{ job_counts.running }} running, {{ job_counts.failed }} failed</dd>
+      <dt>Documents</dt><dd>{{ doc_counts.get('done', 0) }} done, {{ doc_counts.get('pending', 0) + doc_counts.get('processing', 0) }} in progress, {{ doc_counts.get('error', 0) }} with errors</dd>
+      <dt>OCR languages</dt><dd>{% for lang, ok in languages %}<span class="badge {{ 'done' if ok else 'error' }}">{{ lang }}{{ '' if ok else ' missing' }}</span> {% endfor %}</dd>
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2>Container disk</h2>
+    <dl>
+      <dt>Database</dt><dd>{{ db_size|bytes }} at <code>{{ settings.db_path }}</code></dd>
+      <dt>Free space</dt><dd>{{ local_free|bytes }} of {{ local_total|bytes }}</dd>
+      <dt>Version</dt><dd>{{ version }}</dd>
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2>Claude API</h2>
+    <dl>
+      <dt>API key</dt><dd>{% if api_key_set %}<span class="badge done">set</span>{% else %}<span class="badge pending">not set</span> Tesseract only{% endif %}</dd>
+    </dl>
+    {% if not api_key_set %}<p class="hint">Add <code>ANTHROPIC_API_KEY=</code> in <code>{{ settings.env_file }}</code> and restart the services.</p>{% endif %}
+  </section>
+</div>
+
+{% if error_docs %}
+<h2>Documents with errors</h2>
+<table>
+  <thead><tr><th>Document</th><th>Error</th><th>When</th></tr></thead>
+  <tbody>{% for doc in error_docs %}
+    <tr><td><a href="/documents/{{ doc.id }}">{{ doc.title }}</a></td><td>{{ doc.error }}</td><td>{{ doc.updated_at[:16]|replace('T', ' ') }}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% endif %}
+
+{% if consume %}
+<h2>In the consume folder</h2>
+<table>
+  <thead><tr><th>File</th><th>Size</th><th>State</th></tr></thead>
+  <tbody>{% for row in consume %}
+    <tr><td>{{ row.path }}</td><td>{{ row.size_bytes|bytes }}</td>
+        <td>{% if row.state == 'waiting' %}waiting until it stops changing{% else %}{{ row.state }}{% if row.note %}: {{ row.note }}{% endif %}{% endif %}</td></tr>
+  {% endfor %}</tbody>
+</table>
+{% endif %}
+{% endblock %}

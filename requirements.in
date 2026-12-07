@@ -1,0 +1,9 @@
+# Runtime dependencies. Regenerate the lock with:
+#   pip-compile --generate-hashes --output-file requirements.lock requirements.in
+fastapi
+uvicorn
+jinja2
+python-multipart
+itsdangerous
+pillow
+pillow-heif

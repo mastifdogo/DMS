@@ -1,0 +1,25 @@
+{% extends "base.html" %}
+{% block content %}
+<form id="search" class="search" action="/" method="get"
+      hx-get="/" hx-target="#results" hx-push-url="true"
+      hx-trigger="input changed delay:300ms from:#q, change from:.filter, submit">
+  <input id="q" type="search" name="q" value="{{ q }}" placeholder="Search {{ total }} document{{ '' if total == 1 else 's' }}…" autofocus aria-label="Search">
+  <div class="filters">
+    <label>Tag
+      <select name="tag" class="filter"><option value="">Any</option>
+        {% for name in all_tags %}<option {% if name == filters.tag %}selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select></label>
+    <label>Type
+      <select name="doc_type" class="filter"><option value="">Any</option>
+        {% for name in all_types %}<option {% if name == filters.doc_type %}selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select></label>
+    <label>Correspondent
+      <select name="correspondent" class="filter"><option value="">Any</option>
+        {% for name in all_correspondents %}<option {% if name == filters.correspondent %}selected{% endif %}>{{ name }}</option>{% endfor %}
+      </select></label>
+    <label>From <input type="date" name="date_from" class="filter" value="{{ filters.date_from }}"></label>
+    <label>To <input type="date" name="date_to" class="filter" value="{{ filters.date_to }}"></label>
+  </div>
+</form>
+<div id="results">{% include "_results.html" %}</div>
+{% endblock %}
