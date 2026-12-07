@@ -5,11 +5,13 @@ images) into searchable, organised pages. Tesseract does the OCR locally; the
 Claude API (optional) cleans up text, reads hard pages, fills in metadata and
 answers questions. It ships as a Proxmox LXC template.
 
-**Status: milestone 1 of 5.** Working now: ingest from a watched folder or by
+**Status: milestone 2 of 5.** Working now: ingest from a watched folder or by
 upload, text extraction (PDF text layer, otherwise OCRmyPDF/Tesseract),
-searchable PDF/A archive copies, full-text search, and the basic web
-interface. Not yet built: everything that uses Claude, wiki pages, the Ask
-page, the LXC template and the release workflow.
+searchable PDF/A archive copies, full-text search, the web interface, and the
+Claude steps: reading low-confidence pages from the scan, filling in title,
+date, correspondent, type, tags and entities, a review queue, a monthly spend
+cap, and batch import. Not yet built: wiki pages, the Ask page, the LXC
+template and the release workflow.
 
 ## Run it locally
 
@@ -47,6 +49,31 @@ up once its size and modification time are the same on two polls in a row.
 `/data` is the NAS. If it is missing, not writable or not responding, the web
 interface and the worker keep running, say "NAS unavailable", and try again;
 nothing is written to the container's disk in its place.
+
+## Claude
+
+Without `ANTHROPIC_API_KEY` everything above works with Tesseract alone, and
+documents wait; once a key is set they are picked up on their own.
+
+- **Hard pages.** A page whose mean OCR word confidence is below
+  `DOCWIKI_CONFIDENCE_THRESHOLD` (70), or that looks handwritten, is sent as an
+  image to the strong model. Its transcription is stored beside the raw OCR,
+  never over it, with `[?]` wherever a character could not be read.
+- **Catalogue entry.** One call per document on the fast model returns JSON
+  (title, summary, date, correspondent, type, tags, entities, suggested wiki
+  links), checked with Pydantic. A bad answer is asked for once more, then the
+  document goes to the review queue. Details you typed in yourself are kept.
+- **`local_only`.** A document with this tag (or from a `local_only` folder)
+  is never sent to the API, by any route.
+- **Spend cap.** Every call is recorded with its model, prompt version and
+  token counts. When the month's total reaches `DOCWIKI_MONTHLY_SPEND_CAP_USD`,
+  calls stop and every page says so; waiting documents resume next month or
+  when the cap is raised.
+- **Backlogs.** `docwiki import --batch /data/consume/backlog` ingests a
+  folder and sends Claude's part through the Message Batches API at half
+  price; results arrive within a day.
+- **Prompts** are files in `prompts/`, named `<name>.v<N>.md`. To change one,
+  add the next version; the number is recorded with each call.
 
 ## Tests
 

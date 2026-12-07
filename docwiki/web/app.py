@@ -18,7 +18,9 @@ from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
-from .. import __version__, auth, db, index, ingest, jobs, storage
+import json
+
+from .. import __version__, auth, claude_steps, db, index, ingest, jobs, review, spend, storage
 from ..config import get_settings
 
 HERE = Path(__file__).parent
@@ -57,6 +59,14 @@ def render(request: Request, name: str, status_code: int = 200, **context) -> HT
     context.setdefault("auth_enabled", settings.auth_enabled)
     context.setdefault("flash", request.session.pop("flash", None))
     context.setdefault("threshold", settings.confidence_threshold)
+    context.setdefault("env_file", settings.env_file)
+    if "claude" not in context or "review_count" not in context:
+        conn = db.connect()
+        try:
+            context.setdefault("claude", spend.state(conn, settings))
+            context.setdefault("review_count", review.count(conn))
+        finally:
+            conn.close()
     return templates.TemplateResponse(request, name, context, status_code=status_code)
 
 
@@ -261,12 +271,15 @@ def create_app() -> FastAPI:
         doc = get_document(conn, document_id)
         pages = conn.execute("SELECT * FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,)).fetchall()
         return render(request, "document.html", doc=doc, pages=pages, tags=ingest.get_tags(conn, document_id),
-                      has_corrected=any(page["corrected_text"] for page in pages), saved=False)
+                      has_corrected=any(page["corrected_text"] for page in pages), saved=False,
+                      entities=json.loads(doc["entities"] or "[]"),
+                      suggested_links=json.loads(doc["suggested_links"] or "[]"),
+                      review_reasons=[r for r in (doc["review_reason"] or "").split("\n") if r])
 
     @app.get("/documents/{document_id}/status")
     def document_status(request: Request, document_id: int, conn=Depends(get_conn)):
         doc = get_document(conn, document_id)
-        if doc["status"] in ("done", "error"):
+        if doc["status"] in ("done", "error") and doc["enrich_status"] != "queued":
             return Response(status_code=204, headers={"HX-Refresh": "true"})
         return render(request, "_doc_status.html", doc=doc)
 
@@ -279,7 +292,7 @@ def create_app() -> FastAPI:
         try:
             conn.execute(
                 "UPDATE documents SET title = ?, summary = ?, document_date = ?, correspondent = ?, doc_type = ?,"
-                " updated_at = ? WHERE id = ?",
+                " meta_edited = 1, updated_at = ? WHERE id = ?",
                 (title.strip() or doc["title"], summary.strip(), document_date.strip() or None,
                  correspondent.strip(), doc_type.strip(), db.now(), document_id),
             )
@@ -300,6 +313,28 @@ def create_app() -> FastAPI:
                          (db.now(), document_id))
             jobs.enqueue(conn, "process", {"document_id": document_id, "force_ocr": bool(force_ocr)})
         return redirect(request, f"/documents/{document_id}")
+
+    @app.post("/documents/{document_id}/reviewed")
+    def document_reviewed(request: Request, document_id: int, conn=Depends(get_conn)):
+        get_document(conn, document_id)
+        review.clear(conn, document_id)
+        return redirect(request, request.query_params.get("next") or f"/documents/{document_id}")
+
+    @app.post("/documents/{document_id}/claude")
+    def document_claude(request: Request, document_id: int, conn=Depends(get_conn)):
+        """Send the document to Claude (again): pages it has not read, then the summary."""
+        doc = get_document(conn, document_id)
+        if doc["status"] == "done" and not doc["local_only"] and doc["enrich_status"] != "queued":
+            conn.execute("UPDATE pages SET escalated = 0 WHERE document_id = ? AND corrected_text IS NULL",
+                         (document_id,))
+            claude_steps.enqueue(conn, document_id)
+        return redirect(request, f"/documents/{document_id}")
+
+    @app.get("/review")
+    def review_page(request: Request, conn=Depends(get_conn)):
+        docs = conn.execute(
+            "SELECT * FROM documents WHERE needs_review = 1 ORDER BY updated_at DESC LIMIT 200").fetchall()
+        return render(request, "review.html", docs=docs)
 
     def serve(relative: str | None, media_type: str, name: str) -> Response:
         settings = get_settings()
@@ -387,6 +422,17 @@ def create_app() -> FastAPI:
             consume=conn.execute("SELECT * FROM consume_seen ORDER BY path LIMIT 100").fetchall(),
             languages=[(lang, lang in installed) for lang in settings.languages],
             api_key_set=bool(settings.anthropic_api_key),
+            spend_rows=conn.execute(
+                "SELECT purpose, model, COUNT(*) AS calls, SUM(input_tokens) AS input_tokens,"
+                " SUM(output_tokens) AS output_tokens, SUM(cost_usd) AS cost, SUM(status = 'pending') AS pending"
+                " FROM api_calls WHERE created_at >= ? GROUP BY purpose, model ORDER BY cost DESC",
+                (spend.month_start(),)).fetchall(),
+            unknown_models=[m for m in (settings.model_fast, settings.model_strong)
+                            if not spend.price_known(m, settings)],
+            claude_error=db.kv_get(conn, "claude_last_error", ""),
+            open_batches=conn.execute("SELECT * FROM batches WHERE status = 'in_progress'").fetchall(),
+            enrich_counts={r[0] or "none": r[1] for r in conn.execute(
+                "SELECT enrich_status, COUNT(*) FROM documents GROUP BY enrich_status")},
             settings=settings, local_free=local.free, local_total=local.total,
             db_size=settings.db_path.stat().st_size if settings.db_path.exists() else 0,
         )

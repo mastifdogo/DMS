@@ -1,1 +1,1 @@
-<span class="badge {{ doc.status }}" hx-get="/documents/{{ doc.id }}/status" hx-trigger="every 3s" hx-swap="outerHTML">{{ doc.status }}…</span>
+<span class="badge pending" hx-get="/documents/{{ doc.id }}/status" hx-trigger="every 3s" hx-swap="outerHTML">{{ "with Claude" if doc.status == "done" else doc.status }}…</span>

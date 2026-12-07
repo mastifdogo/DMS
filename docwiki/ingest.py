@@ -111,6 +111,7 @@ def ingest_file(
     original_name: str | None = None,
     local_only: bool = False,
     settings: Settings | None = None,
+    job_payload: dict | None = None,
 ) -> IngestResult:
     """Hash a file, skip it if already known, otherwise move it to
     originals/YYYY/MM and queue it for extraction."""
@@ -144,7 +145,7 @@ def ingest_file(
         document_id = cur.lastrowid
         if local_only:
             set_tags(conn, document_id, [LOCAL_ONLY])
-        jobs.enqueue(conn, "process", {"document_id": document_id})
+        jobs.enqueue(conn, "process", {"document_id": document_id, **(job_payload or {})})
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")

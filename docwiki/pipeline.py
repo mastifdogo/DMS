@@ -59,8 +59,10 @@ def process_document(
             conn.execute("DELETE FROM pages WHERE document_id = ?", (document_id,))
             for page in result.pages:
                 conn.execute(
-                    "INSERT INTO pages(document_id, page_no, raw_text, confidence, source) VALUES (?, ?, ?, ?, ?)",
-                    (document_id, page.page_no, page.text, page.confidence, page.source),
+                    "INSERT INTO pages(document_id, page_no, raw_text, confidence, source, word_count, handwritten)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (document_id, page.page_no, page.text, page.confidence, page.source, page.word_count,
+                     1 if page.handwritten else 0),
                 )
             conn.execute(
                 "UPDATE documents SET status = 'done', error = ?, archive_path = ?, page_count = ?, text_source = ?,"

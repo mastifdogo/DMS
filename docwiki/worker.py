@@ -12,11 +12,12 @@ import sqlite3
 import threading
 import time
 
-from . import db, ingest, jobs, pipeline, storage
+from . import batch, claude, claude_steps, db, ingest, jobs, pipeline, storage
 from .config import Settings, get_settings
 from .extract import ExtractError
 
 log = logging.getLogger("docwiki.worker")
+BATCH_POLL_SECONDS = 60
 
 
 def run_job(conn: sqlite3.Connection, job: sqlite3.Row, settings: Settings) -> None:
@@ -25,6 +26,14 @@ def run_job(conn: sqlite3.Connection, job: sqlite3.Row, settings: Settings) -> N
     try:
         if job["kind"] == "process":
             pipeline.process_document(conn, document_id, force_ocr=bool(payload.get("force_ocr")), settings=settings)
+            # Extraction is done and searchable. Claude's part is its own job,
+            # so a slow or failing API never holds up OCR.
+            if payload.get("batch"):
+                claude_steps.set_status(conn, document_id, "batch_wait")
+            else:
+                claude_steps.enqueue(conn, document_id)
+        elif job["kind"] == "claude":
+            claude_steps.run_document(conn, document_id, settings)
         else:
             raise ExtractError(f"unknown job kind: {job['kind']}")
         jobs.finish(conn, job["id"])
@@ -33,7 +42,16 @@ def run_job(conn: sqlite3.Connection, job: sqlite3.Row, settings: Settings) -> N
         jobs.postpone(conn, job, 60, f"NAS unavailable: {exc}")
         if document_id:
             pipeline.mark_pending(conn, document_id)
+    except claude.ClaudeError as exc:
+        log.error("job %s: %s", job["id"], exc)
+        if not jobs.fail(conn, job, str(exc), final=not exc.retry):
+            claude_steps.give_up(conn, document_id, str(exc))
     except Exception as exc:
+        if job["kind"] == "claude":
+            log.exception("job %s failed", job["id"])
+            if not jobs.fail(conn, job, str(exc)):
+                claude_steps.give_up(conn, document_id, str(exc))
+            return
         if not isinstance(exc, ExtractError):
             log.exception("job %s failed", job["id"])
         else:
@@ -65,6 +83,15 @@ def run_once(conn: sqlite3.Connection, settings: Settings | None = None, scan: b
     except storage.StorageUnavailable as exc:
         summary.update(nas_ok=False, nas_reason=str(exc))
         return summary
+    try:
+        claude_steps.resume_waiting(conn, settings)
+        last_poll = float(db.kv_get(conn, "batch_last_poll", "0"))
+        if time.time() - last_poll >= BATCH_POLL_SECONDS:
+            db.kv_set(conn, "batch_last_poll", str(time.time()))
+            batch.poll(conn, settings)
+    except storage.StorageUnavailable as exc:
+        summary.update(nas_ok=False, nas_reason=str(exc))
+        return summary
     while True:
         job = jobs.claim(conn)
         if job is None:
@@ -72,6 +99,10 @@ def run_once(conn: sqlite3.Connection, settings: Settings | None = None, scan: b
         run_job(conn, job, settings)
         summary["jobs"] += 1
         db.kv_set(conn, "worker_heartbeat", str(time.time()))
+    try:
+        batch.submit(conn, settings)
+    except storage.StorageUnavailable:
+        pass  # the page images are on the NAS; next pass
     return summary
 
 

@@ -18,6 +18,9 @@ from .config import Settings, get_settings
 log = logging.getLogger("docwiki.extract")
 
 MIN_TEXT_CHARS = 20
+LOW_WORD_CONFIDENCE = 60
+HANDWRITING_LOW_FRACTION = 0.4
+MIN_INK = 0.003
 A4_LONG_SIDE_INCHES = 11.69
 
 
@@ -31,6 +34,8 @@ class PageResult:
     text: str
     confidence: float | None  # mean word confidence 0-100; None for a text layer
     source: str  # text_layer | tesseract
+    word_count: int = 0
+    handwritten: bool = False  # a guess: see looks_handwritten()
 
 
 @dataclass
@@ -86,30 +91,73 @@ def pdf_page_texts(pdf: Path, timeout: int = 120) -> list[str]:
     return [text.strip("\n") for text in texts]
 
 
-def parse_hocr_confidence(hocr: str) -> float | None:
-    """Mean Tesseract word confidence in one page of hOCR."""
+@dataclass
+class WordStats:
+    """What Tesseract thought of the words on one page."""
+    words: int = 0
+    mean: float | None = None
+    low_fraction: float = 0.0   # share of words below LOW_WORD_CONFIDENCE
+
+    @classmethod
+    def of(cls, values: list[float]) -> "WordStats":
+        if not values:
+            return cls()
+        low = sum(1 for value in values if value < LOW_WORD_CONFIDENCE)
+        return cls(words=len(values), mean=round(sum(values) / len(values), 1), low_fraction=low / len(values))
+
+
+def parse_hocr(hocr: str) -> WordStats:
+    """Word confidences in one page of hOCR."""
     values = []
     for match in re.finditer(r"<span[^>]*class=['\"]ocrx_word['\"][^>]*>(.*?)</span>", hocr, flags=re.DOTALL):
         conf = re.search(r"x_wconf\s+(\d+)", match.group(0))
         word = html.unescape(re.sub(r"<[^>]+>", "", match.group(1))).strip()
         if conf and word:
-            values.append(int(conf.group(1)))
-    return round(sum(values) / len(values), 1) if values else None
+            values.append(float(conf.group(1)))
+    return WordStats.of(values)
 
 
-def _hocr_confidences(tmp: Path) -> dict[int, float | None]:
+def _hocr_stats(tmp: Path) -> dict[int, WordStats]:
     """OCRmyPDF keeps one hOCR file per page it recognised in its temp dir."""
-    found: dict[int, float | None] = {}
+    found: dict[int, WordStats] = {}
     for path in tmp.rglob("*.hocr"):
         match = re.match(r"(\d+)", path.name)
         if match:
-            found[int(match.group(1))] = parse_hocr_confidence(path.read_text(errors="replace"))
+            found[int(match.group(1))] = parse_hocr(path.read_text(errors="replace"))
     return found
 
 
-def tesseract_confidence(pdf: Path, page_no: int, workdir: Path, settings: Settings) -> float | None:
+def ink_fraction(pdf: Path, page_no: int, workdir: Path, timeout: int = 120) -> float:
+    """How much of a page is dark, from a small grey rendering."""
+    from PIL import Image
+
+    prefix = workdir / f"ink-{page_no}"
+    rendered = _run(["pdftoppm", "-r", "40", "-gray", "-f", str(page_no), "-l", str(page_no), "-singlefile", "-png",
+                     str(pdf), str(prefix)], timeout)
+    image_path = prefix.with_suffix(".png")
+    if rendered.returncode != 0 or not image_path.exists():
+        return 0.0
+    try:
+        with Image.open(image_path) as image:
+            histogram = image.convert("L").histogram()
+        return sum(histogram[:128]) / max(sum(histogram), 1)
+    finally:
+        image_path.unlink(missing_ok=True)
+
+
+def looks_handwritten(stats: WordStats, ink: float | None) -> bool:
+    """A guess at whether a page is handwriting, from how Tesseract coped with
+    it (there is no handwriting detector here). Either it found no words on a
+    page that plainly has marks on it, or a large share of the words it did
+    find are ones it was unsure of."""
+    if stats.words == 0:
+        return ink is not None and ink > MIN_INK
+    return stats.words >= 3 and stats.low_fraction >= HANDWRITING_LOW_FRACTION
+
+
+def tesseract_stats(pdf: Path, page_no: int, workdir: Path, settings: Settings) -> WordStats:
     """Fallback when OCRmyPDF left no hOCR for a page: recognise it once more
-    and average the word confidences from Tesseract's TSV output."""
+    and take the word confidences from Tesseract's TSV output."""
     prefix = workdir / f"conf-{page_no}"
     rendered = _run(
         ["pdftoppm", "-r", "300", "-f", str(page_no), "-l", str(page_no), "-singlefile", "-png", str(pdf), str(prefix)],
@@ -117,13 +165,13 @@ def tesseract_confidence(pdf: Path, page_no: int, workdir: Path, settings: Setti
     )
     image = prefix.with_suffix(".png")
     if rendered.returncode != 0 or not image.exists():
-        return None
+        return WordStats()
     result = _run(
         ["tesseract", str(image), "stdout", "-l", settings.ocr_langs, "--dpi", "300", "tsv"], settings.ocr_timeout
     )
     image.unlink(missing_ok=True)
     if result.returncode != 0:
-        return None
+        return WordStats()
     values = []
     for line in result.stdout.splitlines()[1:]:
         cols = line.split("\t")
@@ -134,7 +182,7 @@ def tesseract_confidence(pdf: Path, page_no: int, workdir: Path, settings: Setti
                 continue
             if conf >= 0:
                 values.append(conf)
-    return round(sum(values) / len(values), 1) if values else None
+    return WordStats.of(values)
 
 
 def prepare_image(source: Path, workdir: Path) -> tuple[Path, bool]:
@@ -270,7 +318,7 @@ def extract(source: Path, workdir: Path, *, force_ocr: bool = False, settings: S
         result.notes.append("The archive copy is a searchable PDF, but could not be converted to PDF/A.")
 
     ocr_texts = sidecar.read_text(errors="replace").split("\f") if sidecar.exists() else []
-    confidences = _hocr_confidences(tmp)
+    stats_by_page = _hocr_stats(tmp)
     page_count = len(layer) or max(len(pdf_page_texts(output)), 1)
 
     for index in range(page_count):
@@ -281,10 +329,12 @@ def extract(source: Path, workdir: Path, *, force_ocr: bool = False, settings: S
             text = layer[index] if index < len(layer) else ""
             result.pages.append(PageResult(page_no, text, None, "text_layer"))
             continue
-        confidence = confidences.get(page_no)
-        if confidence is None and ocr_text.strip():
-            confidence = tesseract_confidence(output, page_no, workdir, settings)
-        result.pages.append(PageResult(page_no, ocr_text, confidence, "tesseract"))
+        stats = stats_by_page.get(page_no)
+        if stats is None or (stats.words == 0 and ocr_text.strip()):
+            stats = tesseract_stats(output, page_no, workdir, settings) if ocr_text.strip() else WordStats()
+        ink = ink_fraction(output, page_no, workdir) if stats.words == 0 else None
+        result.pages.append(PageResult(page_no, ocr_text, stats.mean, "tesseract", word_count=stats.words,
+                                       handwritten=looks_handwritten(stats, ink)))
 
     shutil.rmtree(tmp, ignore_errors=True)
     return result

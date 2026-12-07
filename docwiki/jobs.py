@@ -45,9 +45,10 @@ def finish(conn: sqlite3.Connection, job_id: int) -> None:
     conn.execute("UPDATE jobs SET status = 'done', finished_at = ?, error = NULL WHERE id = ?", (now(), job_id))
 
 
-def fail(conn: sqlite3.Connection, job: sqlite3.Row, error: str) -> bool:
-    """Record a failure. Returns True when the job will be tried again."""
-    if job["attempts"] < job["max_attempts"]:
+def fail(conn: sqlite3.Connection, job: sqlite3.Row, error: str, final: bool = False) -> bool:
+    """Record a failure. Returns True when the job will be tried again
+    (never, with final=True: trying again cannot help)."""
+    if not final and job["attempts"] < job["max_attempts"]:
         conn.execute(
             "UPDATE jobs SET status = 'queued', run_after = ?, error = ? WHERE id = ?",
             (_later(60 * job["attempts"]), error, job["id"]),

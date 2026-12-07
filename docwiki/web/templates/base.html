@@ -14,6 +14,7 @@
   <nav>
     <a href="/" {% if request.url.path == "/" %}aria-current="page"{% endif %}>Search</a>
     <a href="/upload" {% if request.url.path == "/upload" %}aria-current="page"{% endif %}>Upload</a>
+    <a href="/review" {% if request.url.path == "/review" %}aria-current="page"{% endif %}>Review{% if review_count %} <span class="count">{{ review_count }}</span>{% endif %}</a>
     <a href="/status" {% if request.url.path == "/status" %}aria-current="page"{% endif %}>Status</a>
   </nav>
   {% if auth_enabled %}
@@ -26,6 +27,19 @@
   <strong>NAS unavailable.</strong> {{ nas.reason }}.
   Search still works; scans can't be shown and new documents wait until it is back.
   <a href="/status">Details</a>
+</div>
+{% endif %}
+{% if user and claude.code == "cap" %}
+<div class="banner warn" role="alert">
+  <strong>Claude is paused: this month's spend cap is reached</strong> (${{ "%.2f"|format(claude.spent) }} of ${{ "%.2f"|format(claude.cap) }}).
+  OCR and search carry on; new documents wait for summaries until next month, or until you raise
+  <code>DOCWIKI_MONTHLY_SPEND_CAP_USD</code> in <code>{{ env_file }}</code>. <a href="/status">Details</a>
+</div>
+{% elif user and claude.code == "no_key" %}
+<div class="banner info">
+  Running with Tesseract only. To have Claude read hard pages and fill in titles, dates and summaries, put your API key
+  after <code>ANTHROPIC_API_KEY=</code> in <code>{{ env_file }}</code>, then
+  <code>systemctl restart docwiki-web docwiki-worker</code>.
 </div>
 {% endif %}
 {% if flash %}<div class="banner good">{{ flash }}</div>{% endif %}

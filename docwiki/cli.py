@@ -146,6 +146,50 @@ def _owner(path: Path) -> str:
     return f"{stat.st_uid}:{stat.st_gid} ({user}:{group}) mode {stat.st_mode & 0o7777:o}"
 
 
+def cmd_import(args) -> int:
+    """Ingest a folder of existing documents. With --batch, Claude's work on
+    them goes through the Message Batches API: half the price, results within
+    a day instead of at once."""
+    from . import batch
+
+    settings = get_settings()
+    directory = Path(args.directory)
+    if not directory.is_dir():
+        print(f"not a folder: {directory}", file=sys.stderr)
+        return 1
+    conn = db.connect(settings.db_path)
+    try:
+        report = batch.import_backlog(conn, directory, batch=args.batch, settings=settings)
+    except storage.StorageUnavailable as exc:
+        print(f"NAS unavailable, nothing imported: {exc}", file=sys.stderr)
+        return 1
+    print("imported {ingested}, skipped {duplicates} duplicate(s), ignored {ignored} unsupported file(s), "
+          "{errors} error(s)".format(**report))
+    if report["ingested"]:
+        print("The worker will OCR them" + (
+            ", then send them to Claude in batches. Progress is on the status page." if args.batch
+            else " and send each to Claude as it is done."))
+    return 1 if report["errors"] else 0
+
+
+def cmd_enrich(args) -> int:
+    """Queue documents for Claude (again)."""
+    from . import claude_steps
+
+    settings = get_settings()
+    conn = db.connect(settings.db_path)
+    if args.document:
+        ids = [args.document]
+    else:
+        ids = [row[0] for row in conn.execute(
+            "SELECT id FROM documents WHERE status = 'done' AND local_only = 0"
+            " AND (enrich_status IS NULL OR enrich_status IN ('waiting_key', 'paused_cap', 'error', 'review'))")]
+    for document_id in ids:
+        claude_steps.enqueue(conn, document_id)
+    print(f"queued {len(ids)} document(s)")
+    return 0
+
+
 def cmd_doctor(args) -> int:
     settings = get_settings()  # read the env file while still root
     note = _drop_to_service_user()
@@ -225,6 +269,15 @@ def cmd_doctor(args) -> int:
     # Claude
     if settings.anthropic_api_key:
         report("ok", "ANTHROPIC_API_KEY", "set")
+        try:
+            from . import spend
+
+            state = spend.state(db.connect(settings.db_path), settings)
+            report("warn" if state.code == "cap" else "ok", "Claude spend this month",
+                   f"${state.spent:.2f} of ${state.cap:.2f}" + (" (cap reached: API calls are paused)"
+                                                                if state.code == "cap" else ""))
+        except sqlite3.Error:
+            pass
     else:
         report("warn", "ANTHROPIC_API_KEY",
                f"not set: running with Tesseract only. Add it in {settings.env_file} and restart the services")
@@ -262,8 +315,21 @@ def main(argv: list[str] | None = None) -> int:
 
     sub.add_parser("doctor", help="check the installation").set_defaults(func=cmd_doctor)
 
+    importer = sub.add_parser("import", help="ingest a folder of existing documents")
+    importer.add_argument("directory")
+    importer.add_argument("--batch", action="store_true", help="use the Message Batches API for Claude's part")
+    importer.set_defaults(func=cmd_import)
+
+    enricher = sub.add_parser("enrich", help="queue documents for Claude")
+    enricher.add_argument("--document", type=int, help="one document id (default: all that still need it)")
+    enricher.set_defaults(func=cmd_enrich)
+
     args = parser.parse_args(argv)
     _logging()
+    get_settings()  # read the env file (root:docwiki 0640) before giving up root
+    if args.func is not cmd_doctor:
+        # Run as the service user, so nothing in /data or the database ends up owned by root.
+        _drop_to_service_user()
     return args.func(args)
 
 

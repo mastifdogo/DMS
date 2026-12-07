@@ -1,0 +1,20 @@
+{% extends "base.html" %}
+{% block title %}Review · DocWiki{% endblock %}
+{% block content %}
+<h1>Review</h1>
+{% if not docs %}
+<p class="empty">Nothing needs a look. Documents land here when OCR was unsure of a page and Claude could not read it either, when Claude marked text it could not make out, or when its summary failed validation.</p>
+{% else %}
+<ul class="results">
+  {% for doc in docs %}
+  <li>
+    <a class="title" href="/documents/{{ doc.id }}">{{ doc.title }}</a>
+    <div class="meta">{{ doc.document_date or doc.created_at[:10] }} · {{ doc.page_count }} page{{ '' if doc.page_count == 1 else 's' }}
+      {% if doc.mean_confidence is not none %}· OCR confidence {{ doc.mean_confidence|round|int }}{% endif %}</div>
+    <ul class="reasons">{% for reason in (doc.review_reason or "").split("\n") if reason %}<li>{{ reason }}</li>{% endfor %}</ul>
+    <form method="post" action="/documents/{{ doc.id }}/reviewed?next=/review"><button>Mark as reviewed</button></form>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

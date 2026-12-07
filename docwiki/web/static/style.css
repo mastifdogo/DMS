@@ -34,6 +34,8 @@ main.wide { max-width: 100rem; }
 
 .banner { padding: .6rem 1.25rem; border-bottom: 1px solid var(--line); }
 .banner.bad, .note.bad { background: var(--bad-bg); color: var(--bad); }
+.banner.warn { background: var(--warn-bg); color: var(--warn); }
+.banner.info { background: var(--surface); color: var(--muted); font-size: .9rem; }
 .banner.good { background: var(--good-bg); color: var(--good); }
 .note { padding: .5rem .75rem; border-radius: var(--radius); margin: 0 0 1rem; }
 .note.warn { background: var(--warn-bg); color: var(--warn); }
@@ -118,3 +120,11 @@ th { color: var(--muted); font-weight: 500; }
   .viewer { position: static; }
   .scan { height: 70vh; }
 }
+
+.count { display: inline-block; min-width: 1.3em; padding: 0 .35em; border-radius: 999px; background: var(--warn-bg);
+  color: var(--warn); font-size: .75rem; text-align: center; }
+.reasons { margin: .3rem 0 .5rem; padding-left: 1.2rem; font-size: .92rem; }
+.note.review { display: flex; justify-content: space-between; align-items: start; gap: 1rem; }
+.note.review .reasons { margin-bottom: 0; }
+.entities { font-size: .92rem; }
+details + details { margin-top: .8rem; }

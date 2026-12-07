@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import os
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
@@ -30,6 +30,12 @@ def _read_env_file(path: Path) -> dict[str, str]:
     return values
 
 
+def _default_prompts_dir() -> Path:
+    installed = Path("/opt/docwiki/prompts")
+    source = Path(__file__).resolve().parent.parent / "prompts"
+    return source if source.is_dir() else installed
+
+
 def _bool(value: str) -> bool:
     return value.strip().lower() in ("1", "true", "yes", "on")
 
@@ -42,7 +48,7 @@ class Settings:
     env_file: Path
     host: str
     port: int
-    secret_key: str
+    secret_key: str = field(repr=False)
     secret_key_is_ephemeral: bool
     auth_enabled: bool
     require_mount: bool
@@ -55,7 +61,17 @@ class Settings:
     poll_interval: int
     stable_seconds: int
     max_upload_mb: int
-    anthropic_api_key: str
+    anthropic_api_key: str = field(repr=False)  # never printed or logged
+    model_fast: str
+    model_strong: str
+    effort_fast: str
+    effort_strong: str
+    monthly_spend_cap_usd: float
+    price_overrides: str
+    claude_fallbacks: bool
+    escalate_max_pages: int
+    enrich_max_chars: int
+    prompts_dir: Path
 
     @property
     def consume_dir(self) -> Path:
@@ -114,7 +130,17 @@ def get_settings() -> Settings:
         poll_interval=int(get("DOCWIKI_POLL_INTERVAL", "30")),
         stable_seconds=int(get("DOCWIKI_STABLE_SECONDS", "10")),
         max_upload_mb=int(get("DOCWIKI_MAX_UPLOAD_MB", "200")),
-        anthropic_api_key=get("ANTHROPIC_API_KEY", ""),
+        anthropic_api_key=get("ANTHROPIC_API_KEY", "").strip(),
+        model_fast=get("DOCWIKI_MODEL_FAST", "claude-haiku-5-5"),
+        model_strong=get("DOCWIKI_MODEL_STRONG", "claude-sonnet-5-5"),
+        effort_fast=get("DOCWIKI_EFFORT_FAST", "low"),
+        effort_strong=get("DOCWIKI_EFFORT_STRONG", "medium"),
+        monthly_spend_cap_usd=float(get("DOCWIKI_MONTHLY_SPEND_CAP_USD", "10")),
+        price_overrides=get("DOCWIKI_PRICE_OVERRIDES", ""),
+        claude_fallbacks=_bool(get("DOCWIKI_CLAUDE_FALLBACKS", "1")),
+        escalate_max_pages=int(get("DOCWIKI_ESCALATE_MAX_PAGES", "30")),
+        enrich_max_chars=int(get("DOCWIKI_ENRICH_MAX_CHARS", "300000")),
+        prompts_dir=Path(get("DOCWIKI_PROMPTS_DIR", str(_default_prompts_dir()))),
     )
 
 
