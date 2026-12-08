@@ -71,6 +71,11 @@ class Settings:
     claude_fallbacks: bool
     escalate_max_pages: int
     enrich_max_chars: int
+    ask_max_documents: int
+    ask_chars_per_document: int
+    ask_deep_chars_per_document: int
+    ask_expand: bool
+    draft_chars_per_document: int
     prompts_dir: Path
 
     @property
@@ -140,6 +145,11 @@ def get_settings() -> Settings:
         claude_fallbacks=_bool(get("DOCWIKI_CLAUDE_FALLBACKS", "1")),
         escalate_max_pages=int(get("DOCWIKI_ESCALATE_MAX_PAGES", "30")),
         enrich_max_chars=int(get("DOCWIKI_ENRICH_MAX_CHARS", "300000")),
+        ask_max_documents=max(1, int(get("DOCWIKI_ASK_MAX_DOCUMENTS", "8"))),
+        ask_chars_per_document=max(1000, int(get("DOCWIKI_ASK_CHARS_PER_DOCUMENT", "12000"))),
+        ask_deep_chars_per_document=int(get("DOCWIKI_ASK_DEEP_CHARS_PER_DOCUMENT", "60000")),
+        ask_expand=_bool(get("DOCWIKI_ASK_EXPAND", "1")),
+        draft_chars_per_document=max(0, int(get("DOCWIKI_DRAFT_CHARS_PER_DOCUMENT", "6000"))),
         prompts_dir=Path(get("DOCWIKI_PROMPTS_DIR", str(_default_prompts_dir()))),
     )
 

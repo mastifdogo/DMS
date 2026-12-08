@@ -14,11 +14,18 @@ MARK_OPEN, MARK_CLOSE = "\x02", "\x03"
 def reindex(conn: sqlite3.Connection, document_id: int) -> None:
     doc = conn.execute("SELECT title, summary FROM documents WHERE id = ?", (document_id,)).fetchone()
     conn.execute("DELETE FROM documents_fts WHERE rowid = ?", (document_id,))
+    conn.execute("DELETE FROM pages_fts WHERE document_id = ?", (document_id,))
     if not doc:
         return
     pages = conn.execute(
-        "SELECT raw_text, corrected_text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,)
+        "SELECT page_no, raw_text, corrected_text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,)
     ).fetchall()
+    # One row per page as well, for the Ask page: it looks for the pages that bear on a question.
+    conn.executemany(
+        "INSERT INTO pages_fts(text, document_id, page_no) VALUES (?, ?, ?)",
+        [("\n".join(text for text in (p["corrected_text"], p["raw_text"]) if text), document_id, p["page_no"])
+         for p in pages],
+    )
     tags = conn.execute(
         "SELECT t.name FROM tags t JOIN document_tags dt ON dt.tag_id = t.id WHERE dt.document_id = ?",
         (document_id,),

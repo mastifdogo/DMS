@@ -51,6 +51,19 @@ def test_backlinks_follow_saves(env, conn, client):
     assert wiki.pages_linking_to_page(conn, "House") == []
 
 
+def test_renaming_a_page_keeps_links_to_it(env, conn, client):
+    garage = wiki.save(conn, title="Garage", body="About the [[garage]] itself.")
+    house = wiki.save(conn, title="House", body="See [[Garage]], [[garage|the lock-up]] and [[Garden]].")
+    client.post(f"/wiki/{garage}", data={"title": "Lock-up garage", "body": "About the [[garage]] itself."})
+
+    body = wiki.get(conn, house)["body"]
+    assert body == "See [[Lock-up garage]], [[Lock-up garage|the lock-up]] and [[Garden]].\n"
+    assert wiki.get(conn, garage)["body"] == "About the [[Lock-up garage]] itself.\n"
+    assert [row["title"] for row in wiki.pages_linking_to_page(conn, "Lock-up garage", garage)] == ["House"]
+    assert [row["title"] for row in wiki.wanted(conn)] == ["Garden"], "the old title is not left dangling"
+    assert f'href="/wiki/{garage}"' in client.get(f"/wiki/{house}").text
+
+
 def test_titles_are_unique_and_linkable(env, conn):
     wiki.save(conn, title="House", body="")
     with pytest.raises(wiki.WikiError, match="already"):
@@ -125,6 +138,21 @@ def test_draft_for_a_tag_is_saved_as_a_draft(env, conn, client, fake_claude):
 
     client.post(response.headers["location"] + "/publish")
     assert wiki.get(conn, page["id"])["is_draft"] == 0
+
+
+def test_draft_covers_every_document_even_when_text_does_not_fit(env, conn, fake_claude, monkeypatch):
+    from docwiki import config
+    monkeypatch.setenv("DOCWIKI_ENRICH_MAX_CHARS", "2500")
+    config.reset_settings()
+    ids = [tagged(conn, env, f"Invoice {n}", f"BODYTEXT{n} " * 200, ["housing"]) for n in range(8)]
+    conn.execute("UPDATE documents SET entities = ? WHERE id = ?",
+                 ('[{"type": "amount", "value": "87.40 euros"}]', ids[0]))
+    page = wiki.get(conn, wiki.draft(conn, "tag", "housing"))
+    content = fake_claude.calls[0]["messages"][0]["content"]
+    for n, doc_id in enumerate(ids):
+        assert f'<document id="{doc_id}">' in content and f"Summary of Invoice {n}" in content
+    assert "amount: 87.40 euros" in content and "BODYTEXT" not in content
+    assert "8 were read from the summary only" in page["draft_note"]
 
 
 def test_draft_never_replaces_an_existing_page(env, conn, fake_claude):

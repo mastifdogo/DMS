@@ -3,6 +3,7 @@ and summary pages drafted by Claude for a tag or a correspondent."""
 
 from __future__ import annotations
 
+import json
 import re
 import sqlite3
 from dataclasses import dataclass
@@ -17,7 +18,6 @@ from .db import now
 
 MAX_TITLE = 120
 DRAFT_MAX_TOKENS = 16000
-DRAFT_CHARS_PER_DOCUMENT = 6000
 DOC_LINK = re.compile(r"doc:\s*(\d+)", re.IGNORECASE)
 
 
@@ -134,6 +134,32 @@ def _index(conn: sqlite3.Connection, page_id: int, title: str, body: str) -> Non
     conn.execute("INSERT INTO wiki_fts(rowid, title, body) VALUES (?, ?, ?)", (page_id, title, body))
 
 
+LINK_TEXT = re.compile(r"\[\[([^\[\]\n]+)\]\]")
+
+
+def retarget(body: str, old_title: str, new_title: str) -> str:
+    """Rewrite [[old title]] links as [[new title]], keeping any |label."""
+    def replace(match: re.Match) -> str:
+        link = parse_link(match.group(1))
+        if link is None or link.title is None or link.title.lower() != old_title.lower():
+            return match.group(0)
+        return f"[[{new_title}|{link.label}]]" if link.label else f"[[{new_title}]]"
+
+    return LINK_TEXT.sub(replace, body)
+
+
+def _follow_rename(conn: sqlite3.Connection, page_id: int, old_title: str, new_title: str) -> None:
+    """A renamed page keeps its incoming links: every page that links to the
+    old title is rewritten to link to the new one."""
+    rows = conn.execute(
+        "SELECT id, title, body FROM wiki_pages WHERE id != ? AND id IN"
+        " (SELECT page_id FROM wiki_links WHERE target_title = ?)", (page_id, old_title)).fetchall()
+    for row in rows:
+        body = retarget(row["body"], old_title, new_title)
+        conn.execute("UPDATE wiki_pages SET body = ? WHERE id = ?", (body, row["id"]))
+        _index(conn, row["id"], row["title"], body)
+
+
 def save(conn: sqlite3.Connection, *, title: str, body: str, page_id: int | None = None, is_draft: bool | None = None,
          drafted_by: str | None = None, draft_source: str | None = None, draft_note: str | None = None) -> int:
     """Create a page, or update the one with `page_id`. Links and the search
@@ -151,6 +177,10 @@ def save(conn: sqlite3.Connection, *, title: str, body: str, page_id: int | None
                 " updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                 (title, body, 1 if is_draft else 0, drafted_by, draft_source, draft_note, now(), now())).lastrowid
         else:
+            previous = get(conn, page_id)
+            if previous is not None and previous["title"] != title:
+                _follow_rename(conn, page_id, previous["title"], title)
+                body = retarget(body, previous["title"], title)   # a page's links to itself
             conn.execute("UPDATE wiki_pages SET title = ?, body = ?, updated_at = ? WHERE id = ?",
                          (title, body, now(), page_id))
             if is_draft is not None:
@@ -238,21 +268,31 @@ def draft_documents(conn: sqlite3.Connection, kind: str, value: str) -> tuple[li
     return [row for row in rows if not row["local_only"]], sum(1 for row in rows if row["local_only"])
 
 
-def _document_block(conn: sqlite3.Connection, doc: sqlite3.Row, budget: int) -> str:
-    pages = conn.execute(
-        "SELECT raw_text, corrected_text FROM pages WHERE document_id = ? ORDER BY page_no", (doc["id"],)).fetchall()
-    text = "\n\n".join((page["corrected_text"] or page["raw_text"] or "").strip() for page in pages).strip()
-    if len(text) > budget:
-        text = text[:budget].rsplit(None, 1)[0] + "\n[text cut here]"
-    head = [f'<document id="{doc["id"]}">', f"Title: {doc['title']}",
-            f"Date: {doc['document_date'] or 'unknown'}"]
+def _document_head(doc: sqlite3.Row) -> str:
+    """What is already known about a document: short, so every document fits."""
+    head = [f"Title: {doc['title']}", f"Date: {doc['document_date'] or 'unknown'}"]
     if doc["correspondent"]:
         head.append(f"Correspondent: {doc['correspondent']}")
     if doc["doc_type"]:
         head.append(f"Type: {doc['doc_type']}")
     if doc["summary"]:
         head.append(f"Summary: {doc['summary']}")
-    return "\n".join(head) + f"\nText:\n{text}\n</document>"
+    try:
+        entities = json.loads(doc["entities"] or "[]")
+    except ValueError:
+        entities = []
+    if entities:
+        head.append("Details found: " + "; ".join(f"{e.get('type')}: {e.get('value')}" for e in entities[:40]))
+    return "\n".join(head)
+
+
+def _document_text(conn: sqlite3.Connection, document_id: int, budget: int) -> str:
+    pages = conn.execute(
+        "SELECT raw_text, corrected_text FROM pages WHERE document_id = ? ORDER BY page_no", (document_id,)).fetchall()
+    text = "\n\n".join((page["corrected_text"] or page["raw_text"] or "").strip() for page in pages).strip()
+    if len(text) > budget:
+        text = text[:budget].rsplit(None, 1)[0] + "\n[text cut here]"
+    return text
 
 
 def free_title(conn: sqlite3.Connection, wanted_title: str) -> str:
@@ -275,7 +315,7 @@ def strip_unknown_citations(body: str, allowed: set[int]) -> tuple[str, list[int
             return ""
         return match.group(0)
 
-    return re.sub(r"\[\[([^\[\]\n]+)\]\]", replace, body), sorted(set(removed))
+    return LINK_TEXT.sub(replace, body), sorted(set(removed))
 
 
 def draft(conn: sqlite3.Connection, kind: str, value: str, settings: Settings | None = None) -> int:
@@ -292,15 +332,26 @@ def draft(conn: sqlite3.Connection, kind: str, value: str, settings: Settings | 
                             "so nothing was sent to Claude.")
         raise WikiError(f"No processed documents have the {kind} “{value}”.")
 
-    per_document = max(800, min(DRAFT_CHARS_PER_DOCUMENT, settings.enrich_max_chars // len(docs)))
-    blocks, used, left_out = [], 0, 0
+    # Every document goes in with what is already known about it (summary,
+    # details). Its text is added as far as the request has room, shared evenly.
+    heads, used, left_out = [], 0, 0
     for doc in docs:
-        block = _document_block(conn, doc, per_document)
-        if blocks and used + len(block) > settings.enrich_max_chars:
+        head = _document_head(doc)
+        if heads and used + len(head) > settings.enrich_max_chars:
             left_out += 1
             continue
-        blocks.append((doc["id"], block))
-        used += len(block)
+        heads.append((doc, head))
+        used += len(head)
+    room = max(0, settings.enrich_max_chars - used) // len(heads)
+    per_document = min(settings.draft_chars_per_document, room)
+    blocks, summary_only = [], 0
+    for doc, head in heads:
+        text = _document_text(conn, doc["id"], per_document) if per_document >= 300 or not doc["summary"] else ""
+        if not text:
+            summary_only += 1
+        blocks.append((doc["id"], f'<document id="{doc["id"]}">\n{head}\n'
+                       + (f"Text:\n{text}\n" if text else "Text: (not included; use the summary and details)\n")
+                       + "</document>"))
     sent = {doc_id for doc_id, _ in blocks}
 
     prompt = prompts.load("wiki_draft")
@@ -317,6 +368,9 @@ def draft(conn: sqlite3.Connection, kind: str, value: str, settings: Settings | 
     if withheld:
         notes.append(f"{withheld} local_only document{'s were' if withheld != 1 else ' was'} not sent to Claude "
                      f"and {'are' if withheld != 1 else 'is'} not covered.")
+    if summary_only:
+        notes.append(f"{summary_only} {'were' if summary_only != 1 else 'was'} read from the summary only: "
+                     "there were too many to send in full.")
     if left_out:
         notes.append(f"{left_out} more did not fit in one request and {'are' if left_out != 1 else 'is'} not covered.")
     if removed:

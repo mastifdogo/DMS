@@ -8,7 +8,7 @@
   <label>Text (Markdown)
     <textarea name="body" rows="20" class="mono" {% if title %}autofocus{% endif %}>{{ body }}</textarea></label>
   <p class="hint">Link a document with <code>[[doc:123]]</code> (the number is in its address) and another page with
-    <code>[[Page title]]</code>. Add <code>|words to show</code> before the closing brackets to change the link text.</p>
+    <code>[[Page title]]</code>. Add <code>|words to show</code> before the closing brackets to change the link text. Renaming this page updates the links to it on other pages.</p>
   <div class="actions">
     <button class="primary">Save</button>
     {% if page and page.is_draft %}<button name="publish" value="1">Save and keep as a page</button>{% endif %}
