@@ -7,6 +7,10 @@ python3
 python3-venv
 sqlite3
 
+# HTTPS in front of the app, with its own certificate authority
+caddy
+openssl
+
 # OCR
 tesseract-ocr
 tesseract-ocr-eng

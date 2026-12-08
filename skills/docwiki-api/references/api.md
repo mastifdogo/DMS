@@ -4,16 +4,58 @@ DocWiki keeps the documents; the wiki is a separate program (in a container of
 its own) that reads and changes them through this API. Anything else on your
 network can use it the same way.
 
-- Base address: `http://<docwiki-address>:8080/api/v1`
+- Base address: `https://<docwiki-name>/api/v1` (port 443), for example
+  `https://dms.lan/api/v1`. Paths, bodies and tokens are the same as in API
+  1.0; only the scheme and port changed.
 - Every request needs a token: `Authorization: Bearer <token>`
 - Bodies and answers are JSON, except file uploads (multipart) and file
   downloads.
 - A machine-readable description (OpenAPI) is at `/api/v1/openapi.json`, also
-  behind the token.
+  behind the token. Each release also carries it as the file `openapi.json`.
 - An error is `{"detail": "what went wrong"}` with a 4xx or 5xx status.
+- API version: 1.1 (`api_version` in `GET /status`).
 
-The API is served over plain HTTP. Keep it on your LAN or Tailscale; do not
-put port 8080 on the internet.
+## HTTPS and the certificate
+
+DocWiki is served only over HTTPS. The old address `http://…:8080` no longer
+answers: the app listens on the container itself only, behind Caddy.
+
+The certificate is signed by a certificate authority that this DocWiki
+container created for itself, so no client trusts it until told to. A client
+needs two things:
+
+1. **The root certificate.** It is public and is served without a token at
+   `http://<docwiki-name>/ca.crt` (plain HTTP, so it can be fetched before
+   anything is trusted) and at `https://<docwiki-name>/ca.crt`. It is a PEM
+   file.
+2. **A check that it is the right one.** Compare its SHA-256 fingerprint
+   with the one DocWiki prints on its own console (in the login message, and
+   from `docwiki doctor`):
+
+   ```bash
+   openssl x509 -in ca.crt -noout -fingerprint -sha256
+   ```
+
+Then have the program trust that file **in addition to** its normal
+certificate store: `curl --cacert ca.crt`, Python
+`ssl.create_default_context().load_verify_locations("ca.crt")`, Node
+`NODE_EXTRA_CA_CERTS=ca.crt`, or install it in the machine's trust store
+(Debian/Ubuntu: copy to `/usr/local/share/ca-certificates/docwiki-root.crt`
+and run `update-ca-certificates`). Never turn certificate checking off
+instead.
+
+Use a name the certificate covers: `GET /status` lists them in `tls.names`.
+The owner adds one on the DocWiki machine with `docwiki tls add-name <name>`.
+Connecting by IP address works when that address is in the list.
+
+A rebuilt DocWiki container has a new root: every client must fetch and
+trust the new `ca.crt` (the fingerprint changes). The leaf certificate is
+replaced every few hours by itself; clients that trust the root notice
+nothing.
+
+Port 80 answers only `GET /ca.crt`; every other request there is redirected
+to HTTPS. Do not rely on the redirect for API calls: a client that follows it
+has already sent its token in clear text.
 
 ## Tokens
 
@@ -201,9 +243,20 @@ key, spend cap reached, or the Claude API could not be reached.
 ### `GET /status`
 
 ```json
-{"version": "0.1.0", "nas": {"ok": true, "reason": ""},
+{"version": "0.2.0", "api_version": "1.1.0",
+ "nas": {"ok": true, "reason": ""},
  "claude": {"state": "ok", "spent_usd": 0.42, "cap_usd": 10.0},
- "documents": {"done": 128, "pending": 2}, "needs_review": 3}
+ "documents": {"done": 128, "pending": 2}, "needs_review": 3,
+ "tls": {"root_sha256": "3B:9F:…:A1", "names": ["dms", "dms.lan", "192.168.1.50"],
+         "leaf_expires": "2026-12-08T13:20:11Z"}}
 ```
 
 `claude.state` is `ok`, `no_key` or `cap`.
+
+`tls.root_sha256` is the fingerprint of the root certificate served at
+`/ca.crt`, in the form `openssl x509 -fingerprint -sha256` prints. A client
+can compare it with the root it trusts to notice that DocWiki was rebuilt.
+`tls.names` are the names and addresses the certificate covers.
+`tls.leaf_expires` is when the certificate in use ends (UTC); it is renewed
+long before that, and `null` means DocWiki could not see its own
+certificate.

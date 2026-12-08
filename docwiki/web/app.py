@@ -16,10 +16,11 @@ from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Red
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
+from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 import json
 
-from .. import __version__, ask, auth, claude_steps, db, index, ingest, jobs, markup, review, spend, storage
+from .. import __version__, ask, auth, claude_steps, db, index, ingest, jobs, markup, review, spend, storage, tls
 from . import api, files, uploads
 from ..config import get_settings
 
@@ -140,14 +141,27 @@ def create_app() -> FastAPI:
             request.state.user = user
             if request.session.get("must_change") and path not in ("/change-password", "/logout"):
                 return redirect(request, "/change-password")
+        return await call_next(request)
+
+    @app.middleware("http")
+    async def security_headers(request: Request, call_next):
+        # Around the guard, so refusals and API answers carry them too.
         response = await call_next(request)
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "same-origin")
+        if settings.behind_caddy:
+            response.headers.setdefault("Strict-Transport-Security", tls.HSTS)
         return response
 
+    # The login cookie: HttpOnly always (Starlette), SameSite=Lax, and Secure
+    # whenever the app is served through Caddy, which is always in a container.
     app.add_middleware(SessionMiddleware, secret_key=settings.secret_key, session_cookie="docwiki_session",
-                       same_site="lax", max_age=30 * 24 * 3600)
+                       same_site="lax", https_only=settings.behind_caddy, max_age=30 * 24 * 3600)
+    # Outermost: Caddy, on this machine, says who the client really is and
+    # that the request came over https. Believed from 127.0.0.1 only, so the
+    # lockouts count per client and nobody else can pretend to be another.
+    app.add_middleware(ProxyHeadersMiddleware, trusted_hosts="127.0.0.1")
 
     # ---- login -------------------------------------------------------------
 
@@ -400,6 +414,7 @@ def create_app() -> FastAPI:
             consume=conn.execute("SELECT * FROM consume_seen ORDER BY path LIMIT 100").fetchall(),
             languages=[(lang, lang in installed) for lang in settings.languages],
             api_key_set=bool(settings.anthropic_api_key),
+            tls=tls.info(settings), tls_served=tls.served(settings) if settings.behind_caddy else None,
             spend_rows=conn.execute(
                 "SELECT purpose, model, COUNT(*) AS calls, SUM(input_tokens) AS input_tokens,"
                 " SUM(output_tokens) AS output_tokens, SUM(cost_usd) AS cost, SUM(status = 'pending') AS pending"

@@ -1,9 +1,10 @@
 # /etc/systemd/system/docwiki-web.service
 [Unit]
-Description=DocWiki web interface and API
+Description=DocWiki web interface and API (on 127.0.0.1; Caddy serves it over HTTPS)
 Documentation=https://github.com/mastifdogo/DMS
 Wants=network-online.target
 After=network-online.target
+Before=caddy.service
 # No RequiresMountsFor=/data on purpose: the page must come up and say
 # "NAS unavailable" when the share is missing or slow.
 

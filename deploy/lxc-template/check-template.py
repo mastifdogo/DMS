@@ -118,6 +118,16 @@ def main():
     if mysql:
         problems.append("a MySQL/MariaDB data directory is in the image: create it at first boot instead.")
 
+    # A certificate authority must be made in each container, never built in:
+    # Caddy keeps its own under <home>/.local/share/caddy/pki.
+    pki = any_match(r"(^|/)\.local/share/caddy(/|$)") or any_match(r"(^|/)caddy/pki/authorities/")
+    if pki:
+        problems.append(f"Caddy's data ({pki[0]} ...) is in the image: every container would share one certificate "
+                        "authority and its key. Nothing in the build may run caddy; create it at first boot.")
+    for n, m in entries.items():
+        if re.search(r"(^|/)(root|intermediate)\.(key|crt)$", n) and m.isfile() and not n.startswith(("usr/", "etc/ssl/")):
+            problems.append(f"{n}: a certificate authority's file is in the image; create it at first boot.")
+
     # Secrets and leftovers.
     for n, m in entries.items():
         if re.search(r"(^|/)(\.env|[^/]*\.env|id_rsa|id_ed25519|[^/]*\.pem|[^/]*\.key)$", n) and m.isfile() and m.size > 0:

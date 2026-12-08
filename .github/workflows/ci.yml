@@ -1,0 +1,82 @@
+# Tests, then builds the Proxmox LXC template and checks it, on every push.
+# Nothing is published. A release tag should only ever be put on a commit
+# this has passed for.
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+      - name: Install OCR tools and Python packages
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-fra tesseract-ocr-osd ocrmypdf poppler-utils ghostscript unpaper pngquant
+          python -m pip install --quiet --require-hashes -r requirements-dev.lock
+      - run: make test PYTHON=python
+
+  template:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      SUITE: trixie
+      VERSION: v0.0.0-ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install image build tools
+        # mmdebstrap and Debian's archive keyring straight from Debian's
+        # servers, checksummed: the runner's own (Ubuntu) keyring doesn't
+        # know a new Debian release's signing keys.
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          get() { curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 300 "$1" -o "$2"; }
+          get "https://deb.debian.org/debian/dists/$SUITE/main/binary-all/Packages.xz" "$work/Packages.xz"
+          for pkg in debian-archive-keyring mmdebstrap; do
+            read -r file sum < <(xz -dc "$work/Packages.xz" | awk -v p="$pkg" '
+              $1 == "Package:" { hit = ($2 == p) }
+              hit && $1 == "Filename:" { f = $2 }
+              hit && $1 == "SHA256:" { s = $2 }
+              hit && f && s { print f, s; exit }') || true
+            [ -n "$file" ] || { echo "::error::$pkg not found on deb.debian.org"; exit 1; }
+            get "https://deb.debian.org/debian/$file" "$work/$pkg.deb"
+            echo "$sum  $work/$pkg.deb" | sha256sum -c -
+          done
+          sudo dpkg -i --force-depends "$work/debian-archive-keyring.deb" "$work/mmdebstrap.deb"
+          mmdebstrap --version
+
+      - name: Build the release tarball
+        run: make release VERSION="$VERSION"
+
+      - name: Build the LXC template
+        run: |
+          sudo deploy/lxc-template/build-lxc-template.sh \
+            --suite "$SUITE" --version "$VERSION" \
+            --release "dist/docwiki-$VERSION-linux-amd64.tar.gz"
+          sudo chown -R "$(id -u):$(id -g)" dist
+
+      - name: Check the template
+        run: make check VERSION="$VERSION"
+
+      - name: First boot in a chroot of the template
+        # Creates the certificate authority, runs Caddy as its own user on
+        # ports 80 and 443, calls the API over https, puts a document through.
+        run: sudo deploy/lxc-template/test-firstboot.sh "dist/debian-13-docwiki_${VERSION}_amd64.tar.zst"

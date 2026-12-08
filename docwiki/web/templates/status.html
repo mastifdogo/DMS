@@ -37,6 +37,20 @@
     </dl>
   </section>
 
+  {% if settings.behind_caddy %}
+  <section class="card">
+    <h2>HTTPS</h2>
+    <dl>
+      <dt>Names</dt><dd>{% for name in tls.names %}<code>{{ name }}</code>{{ ", " if not loop.last }}{% else %}none{% endfor %}</dd>
+      <dt>Root certificate</dt><dd><a href="/ca.crt">ca.crt</a> (install it on each device that opens DocWiki)</dd>
+      <dt>Root SHA-256</dt><dd><code class="fingerprint">{{ tls.root_sha256 or "not found" }}</code></dd>
+      <dt>Certificate</dt><dd>{% if tls.leaf_expires %}valid until {{ tls.leaf_expires[:16]|replace("T", " ") }} UTC, renewed automatically{% else %}<span class="badge error">not seen</span>{% endif %}</dd>
+    </dl>
+    {% if tls_served and tls_served.error %}<p class="note bad">{{ tls_served.error }}</p>{% endif %}
+    <p class="hint">Before trusting the root on a new device, compare this fingerprint with the one on the container's console (<code>docwiki doctor</code>). Add a name with <code>docwiki tls add-name &lt;name&gt;</code>.</p>
+  </section>
+  {% endif %}
+
   <section class="card">
     <h2>Claude API</h2>
     <dl>

@@ -14,6 +14,7 @@ from pathlib import Path
 from . import __version__, auth, db, storage
 from .config import get_settings
 
+LISTEN_HOST = "127.0.0.1"
 SERVICE_USER = "docwiki"
 
 
@@ -27,7 +28,9 @@ def cmd_web(args) -> int:
 
     settings = get_settings()
     db.migrate(settings.db_path)
-    uvicorn.run("docwiki.web.app:create_app", factory=True, host=args.host or settings.host,
+    # Always this machine only: Caddy is the one door from the network. The app
+    # itself reads X-Forwarded-For/Proto, and only from 127.0.0.1 (web/app.py).
+    uvicorn.run("docwiki.web.app:create_app", factory=True, host=args.host or LISTEN_HOST,
                 port=args.port or settings.port, log_level="info", proxy_headers=False)
     return 0
 
@@ -227,8 +230,230 @@ def cmd_enrich(args) -> int:
     return 0
 
 
+def _pki_facts(settings) -> list[tuple[str, str, str]]:
+    """Checks on Caddy's CA files, made as root before `doctor` gives root up."""
+    from . import tls
+
+    facts: list[tuple[str, str, str]] = []
+    if os.geteuid() != 0 or not settings.behind_caddy:
+        return facts
+    root = tls.PKI_DIR / "root.crt"
+    if not root.is_file():
+        return [("FAIL", "Caddy's certificate authority", f"{root} is missing: run docwiki upgrade-tls")]
+    same = tls.fingerprint(root) == tls.fingerprint(tls.root_file(settings))
+    facts.append(("ok" if same else "FAIL", "/ca.crt is Caddy's current root",
+                  "" if same else "the served copy is out of date: run docwiki tls sync"))
+    for key in (tls.PKI_DIR / "root.key", tls.PKI_DIR / "intermediate.key"):
+        if not key.exists():
+            continue
+        stat = key.stat()
+        private = stat.st_mode & 0o077 == 0 and _owner_name(stat.st_uid) == tls.CADDY_USER
+        facts.append(("ok" if private else "FAIL", f"{key.name} readable by caddy only",
+                      "" if private else f"mode {stat.st_mode & 0o777:o}, owner {_owner_name(stat.st_uid)}: "
+                                         f"chown caddy:caddy {key} && chmod 600 {key}"))
+    stray = Path("/root/.local/share/caddy/pki")
+    if stray.exists():
+        facts.append(("warn", "a second certificate authority", f"{stray} exists (caddy was run as root). "
+                                                                 "It is not used; delete it"))
+    return facts
+
+
+def _owner_name(uid: int) -> str:
+    import pwd
+
+    try:
+        return pwd.getpwuid(uid).pw_name
+    except KeyError:
+        return str(uid)
+
+
+# ---- HTTPS (these run as root: they write Caddy's configuration) ------------------
+
+def _https_urls(settings) -> list[str]:
+    return [f"https://{name}/" for name in settings.tls_names]
+
+
+def write_motd(settings, data_state: str = "") -> None:
+    """/etc/motd and /etc/issue, from what is true now. One writer, used by
+    first boot, upgrade-tls and every change of names."""
+    from . import tls
+
+    names = list(settings.tls_names)
+    first = names[0] if names else "<this container's address>"
+    fingerprint = tls.fingerprint(tls.root_file(settings)) or "not created yet: run docwiki upgrade-tls"
+    if not data_state:
+        data_state = "ok" if storage.is_mount(settings.data_dir) else "not mounted"
+    data = {
+        "ok": f"{settings.data_dir}  (the NAS folder; drop scans into {settings.data_dir}/consume)",
+        "not mounted": "NOT MOUNTED. Fix on the Proxmox host, then run: docwiki doctor",
+        "not writable": "NOT WRITABLE. Fix on the Proxmox host, then run: docwiki doctor",
+    }.get(data_state, data_state)
+    password_file = Path("/root/docwiki-admin-password")
+    login = (f"admin / the password in {password_file}\n"
+             "             (you choose your own at the first login; delete the file afterwards)"
+             if password_file.exists() else "admin / the password you chose   (lost: docwiki create-admin)")
+    also = ", ".join(names[1:])
+    motd = f"""
+  DocWiki
+  Web:       https://{first}/{f"   (also: {also})" if also else ""}
+  Root cert: http://{first}/ca.crt   install it once on every device that opens DocWiki,
+             after comparing its SHA-256 fingerprint with this one:
+             {fingerprint}
+  Login:     {login}
+  API token: /root/docwiki-api-token   (for the wiki server; more: docwiki api-token create NAME)
+  Names:     docwiki tls names | add-name NAME | remove-name NAME
+  Settings:  {settings.env_file}
+             Claude is off until ANTHROPIC_API_KEY is set there. Then:
+             systemctl restart docwiki-web docwiki-worker
+  Data:      {data}
+  Check:     docwiki doctor
+  Logs:      journalctl -u docwiki-web -u docwiki-worker -u caddy -f
+             journalctl -u docwiki-firstboot
+
+"""
+    Path("/etc/motd").write_text(motd)
+    # Above the console's login prompt. agetty replaces \4 with the IPv4 address.
+    Path("/etc/issue").write_text(
+        "Debian GNU/Linux \\n \\l\n\n"
+        f"  DocWiki: https://{first}/   or   https://\\4/\n"
+        f"  Root certificate: http://\\4/ca.crt\n"
+        f"  SHA-256 {fingerprint}\n\n")
+
+
+TS_NET_NOTE = """
+Note: a full Tailscale name (*.ts.net) is the one kind of name Caddy does not
+sign with DocWiki's own certificate authority. For these, Caddy asks the
+Tailscale service in this container for Tailscale's (publicly trusted)
+certificate. That works only if:
+  - Tailscale runs in this container (see docs/install-proxmox.md),
+  - HTTPS certificates are switched on for your tailnet (Tailscale admin, DNS),
+  - /etc/default/tailscaled contains  TS_PERMIT_CERT_UID=caddy
+    (then: systemctl restart tailscaled caddy).
+Otherwise connections to this name fail with a TLS error. Without any of
+that, use the machine's short Tailscale name (MagicDNS, e.g. "dms") or its
+100.x address instead: add those with `docwiki tls add-name`, and they get
+a certificate from DocWiki's own authority like every other name."""
+
+
+def cmd_tls(args) -> int:
+    from . import tls
+
+    settings = get_settings()
+    try:
+        if args.action == "names":
+            for name in settings.tls_names:
+                print(name)
+            if not settings.tls_names:
+                print("no names set: run docwiki upgrade-tls", file=sys.stderr)
+                return 1
+            print(f"root SHA-256 {tls.fingerprint(tls.root_file(settings)) or 'not found'}", file=sys.stderr)
+            return 0
+        if args.action == "setup":      # first boot: names, Caddyfile, CA. Caddy is not running yet.
+            names = tls.setup(settings, reload=False)
+        elif args.action == "sync":     # before Caddy starts, at every boot
+            names = tls.sync(settings)
+        else:
+            if not args.name:
+                print(f"usage: docwiki tls {args.action} NAME", file=sys.stderr)
+                return 2
+            name = tls.normalise(args.name)
+            names = list(settings.tls_names)
+            if args.action == "add-name":
+                if name in names:
+                    print(f"{name} is already covered")
+                    return 0
+                names.append(name)
+            else:
+                if name not in names:
+                    print(f"{name} is not in the list: {', '.join(names)}", file=sys.stderr)
+                    return 1
+                names.remove(name)
+                if not names:
+                    print("that is the last name; add another one first", file=sys.stderr)
+                    return 1
+            names = tls.write(names, settings)
+    except tls.TlsError as exc:
+        print(f"docwiki tls: {exc}", file=sys.stderr)
+        return 1
+    settings = get_settings()
+    if Path("/etc/docwiki/provisioned").exists():
+        write_motd(settings)
+    if args.action in ("add-name", "remove-name"):
+        print(f"the certificate now covers: {', '.join(names)}")
+        if args.action == "add-name" and tls.normalise(args.name).endswith(".ts.net"):
+            print(TS_NET_NOTE)
+        elif args.action == "add-name":
+            print(f"open https://{tls.normalise(args.name)}/ (Caddy issues the new certificate within seconds)")
+    return 0
+
+
+def cmd_upgrade_tls(args) -> int:
+    """Bring an install from before HTTPS up to date. Does nothing that is
+    already done, so the installer runs it on every upgrade."""
+    from . import tls
+
+    settings = get_settings()
+    try:
+        tls.need_root()
+        had_root = (tls.PKI_DIR / "root.crt").is_file()
+        if settings.env_file.exists():
+            # The app listens on 127.0.0.1 only now; the old setting is gone.
+            tls.set_env(settings.env_file, {}, remove=("DOCWIKI_HOST",))
+            settings = get_settings()
+        names = tls.setup(settings, reload=True)
+    except tls.TlsError as exc:
+        print(f"docwiki upgrade-tls: {exc}", file=sys.stderr)
+        return 1
+    settings = get_settings()
+    if tls.systemd_running():
+        subprocess.run(["systemctl", "daemon-reload"], check=False)
+        # The app first (it moves to 127.0.0.1), then Caddy in front of it.
+        subprocess.run(["systemctl", "restart", "docwiki-web"], check=False)
+        subprocess.run(["systemctl", "enable", "--quiet", "caddy"], check=False)
+        subprocess.run(["systemctl", "restart", "caddy"], check=False)
+    write_motd(settings)
+    fingerprint = tls.fingerprint(tls.root_file(settings))
+    if had_root and not args.verbose:
+        print(f"https is set up: https://{names[0]}/  root SHA-256 {fingerprint}")
+        return 0
+    print(f"""
+DocWiki is now served over HTTPS only.
+
+  Web and API:   {"  ".join(f"https://{name}/" for name in names)}
+  Old address:   http://...:{settings.port} no longer answers from the network.
+  Root cert:     http://{names[0]}/ca.crt
+  Root SHA-256:  {fingerprint}
+
+Every device and every program that uses DocWiki must trust this root once:
+  browsers and phones   docs/https.md
+  the wiki, API clients change http://...:{settings.port} to https://{names[0]} and give them the
+                        root (DOCWIKI_CA=/path/to/ca.crt); compare the fingerprint first.
+Another name (Tailscale, a DNS name):  docwiki tls add-name NAME
+""")
+    return 0
+
+
+def cmd_motd(args) -> int:
+    if os.geteuid() != 0:
+        print("run as root", file=sys.stderr)
+        return 1
+    write_motd(get_settings(), args.data_state or "")
+    return 0
+
+
+def cmd_openapi(args) -> int:
+    """The API's description, as attached to each release."""
+    import json
+
+    from .web import api
+
+    print(json.dumps(api.create_api().openapi(), indent=2, sort_keys=True))
+    return 0
+
+
 def cmd_doctor(args) -> int:
     settings = get_settings()  # read the env file while still root
+    pki_facts = _pki_facts(settings)  # Caddy's own files: only root can look
     note = _drop_to_service_user()
     failures = 0
 
@@ -302,6 +527,48 @@ def cmd_doctor(args) -> int:
                storage.human_bytes(free))
     except (sqlite3.Error, OSError) as exc:
         report("FAIL", f"database {settings.db_path}", str(exc))
+
+    # HTTPS
+    if settings.behind_caddy:
+        from datetime import datetime, timezone
+
+        from . import tls
+
+        report("ok" if shutil.which("caddy") else "FAIL", "caddy installed",
+               shutil.which("caddy") or "not found: apt install caddy, then docwiki upgrade-tls")
+        fingerprint = tls.fingerprint(tls.root_file(settings))
+        report("ok" if fingerprint else "FAIL", "root certificate (served at /ca.crt)",
+               f"SHA-256 {fingerprint}" if fingerprint else f"{tls.root_file(settings)} is missing: run docwiki upgrade-tls")
+        report("ok" if settings.tls_names else "FAIL", "names in the certificate (TLS_NAMES)",
+               ", ".join(settings.tls_names) or f"none set in {settings.env_file}: run docwiki upgrade-tls")
+        for level, what, detail in pki_facts:
+            report(level, what, detail)
+        seen = tls.served(settings, max_age=0)
+        if not seen.ok:
+            report("FAIL", "https on port 443", seen.error + ". Check: systemctl status caddy")
+        else:
+            now = datetime.now(timezone.utc)
+            for label, expires, floor in (("certificate", seen.leaf_expires, tls.LEAF_WARN_SECONDS),
+                                          ("intermediate certificate", seen.intermediate_expires,
+                                           tls.INTERMEDIATE_WARN_SECONDS)):
+                if expires is None:
+                    continue
+                left = (expires - now).total_seconds()
+                late = left < floor
+                report("warn" if late else "ok", f"{label} valid until {tls.iso(expires)}",
+                       "Caddy has not renewed it in time. Check: journalctl -u caddy; systemctl restart caddy"
+                       if late else "renewed by Caddy on its own")
+        # Nothing but Caddy may reach the app.
+        import socket
+
+        for address in tls.current_ips()[:1]:
+            try:
+                socket.create_connection((address, settings.port), timeout=2).close()
+                report("FAIL", f"port {settings.port} closed to the network",
+                       f"the app answers on {address}:{settings.port}; it must listen on 127.0.0.1 only. "
+                       "Restart it: systemctl restart docwiki-web")
+            except OSError:
+                report("ok", f"port {settings.port} closed to the network", "only Caddy reaches the app")
 
     # Claude
     if settings.anthropic_api_key:
@@ -380,7 +647,7 @@ def main(argv: list[str] | None = None) -> int:
     sub = parser.add_subparsers(dest="command", required=True)
 
     web = sub.add_parser("web", help="run the web interface")
-    web.add_argument("--host")
+    web.add_argument("--host", help=argparse.SUPPRESS)  # for development only
     web.add_argument("--port", type=int)
     web.set_defaults(func=cmd_web)
 
@@ -409,6 +676,21 @@ def main(argv: list[str] | None = None) -> int:
     backup.set_defaults(func=cmd_backup)
 
     sub.add_parser("doctor", help="check the installation").set_defaults(func=cmd_doctor)
+
+    tls_parser = sub.add_parser("tls", help="names in the HTTPS certificate: names | add-name NAME | remove-name NAME")
+    tls_parser.add_argument("action", choices=["names", "add-name", "remove-name", "sync", "setup"])
+    tls_parser.add_argument("name", nargs="?", help="a hostname or IPv4 address, e.g. dms.lan")
+    tls_parser.set_defaults(func=cmd_tls)
+
+    upgrade = sub.add_parser("upgrade-tls", help="set up HTTPS on an install from before it (safe to run again)")
+    upgrade.add_argument("--verbose", action="store_true", help="print the full notice even if HTTPS was already set up")
+    upgrade.set_defaults(func=cmd_upgrade_tls)
+
+    motd = sub.add_parser("motd", help=argparse.SUPPRESS)  # rewrites /etc/motd and /etc/issue
+    motd.add_argument("--data-state", choices=["ok", "not mounted", "not writable"])
+    motd.set_defaults(func=cmd_motd)
+
+    sub.add_parser("openapi", help="print the API's OpenAPI description").set_defaults(func=cmd_openapi)
     sub.add_parser("selftest", help="OCR and index a generated page in a temp folder").set_defaults(func=cmd_selftest)
 
     importer = sub.add_parser("import", help="ingest a folder of existing documents")
@@ -423,7 +705,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     _logging()
     get_settings()  # read the env file (root:docwiki 0640) before giving up root
-    if args.func is not cmd_doctor:
+    if args.func not in (cmd_doctor, cmd_tls, cmd_upgrade_tls, cmd_motd):
         # Run as the service user, so nothing in /data or the database ends up owned by root.
         _drop_to_service_user()
     return args.func(args)

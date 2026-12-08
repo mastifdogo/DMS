@@ -6,7 +6,11 @@
 #   tar -xzf docwiki-<version>-linux-amd64.tar.gz && cd docwiki-<version>
 #   INSTALL_PACKAGES=1 sh deploy/install.sh      # first install: also apt-installs what is needed
 #   docwiki-firstboot                            # first install only: login, keys, database
-#   systemctl restart docwiki-web docwiki-worker
+#   systemctl restart docwiki-web docwiki-worker docwiki-backup.timer caddy
+#
+# Upgrading an existing install is the same two first lines (INSTALL_PACKAGES=1
+# when the new release needs a new Debian package, as the first HTTPS release
+# does for caddy); it restarts the services itself.
 #
 # It downloads the Python dependencies from PyPI, every one pinned by hash in
 # requirements.lock. It writes no secrets: those are made by docwiki-firstboot.
@@ -35,7 +39,7 @@ if [ "${INSTALL_PACKAGES:-0}" = 1 ]; then
 	# shellcheck disable=SC2046
 	apt-get install -y -q --no-install-recommends $(grep -v '^#' "$src/deploy/packages.txt")
 fi
-for tool in python3 tesseract ocrmypdf pdftoppm pdftotext gs sqlite3; do
+for tool in python3 tesseract ocrmypdf pdftoppm pdftotext gs sqlite3 caddy openssl; do
 	command -v "$tool" >/dev/null || die "$tool is not installed (run with INSTALL_PACKAGES=1, or see deploy/packages.txt)"
 done
 python3 -c 'import ensurepip, venv' 2>/dev/null || die "python3-venv is not installed"
@@ -102,17 +106,28 @@ for unit in docwiki-web docwiki-worker; do
 	install -d "/etc/systemd/system/$unit.service.d"
 	install -m 0644 "$src/deploy/systemd/after-firstboot.conf" "/etc/systemd/system/$unit.service.d/firstboot.conf"
 done
+# Caddy: its own unit from Debian, with our Caddyfile and ordering. The
+# Caddyfile and the certificate authority are made at first boot, not here:
+# nothing in this script may run caddy.
+install -d /etc/systemd/system/caddy.service.d
+install -m 0644 "$src/deploy/systemd/caddy-docwiki.conf" /etc/systemd/system/caddy.service.d/docwiki.conf
+install -d -m 0755 /etc/caddy/docwiki
 if command -v systemctl >/dev/null 2>&1; then
 	[ -d /run/systemd/system ] && systemctl daemon-reload
-	systemctl enable docwiki-firstboot.service docwiki-web.service docwiki-worker.service docwiki-backup.timer >/dev/null 2>&1 ||
+	systemctl enable docwiki-firstboot.service docwiki-web.service docwiki-worker.service docwiki-backup.timer caddy.service >/dev/null 2>&1 ||
 		log "WARNING: could not enable the systemd units"
 fi
 
 log "installed $("/usr/local/bin/$APP" --version)"
-if [ -d /run/systemd/system ]; then
-	if [ -f "$CONF_DIR/provisioned" ]; then
-		log "upgrade: now run  systemctl restart docwiki-web docwiki-worker"
-	else
-		log "new install: now run  docwiki-firstboot && systemctl restart docwiki-web docwiki-worker docwiki-backup.timer"
+if [ -f "$CONF_DIR/provisioned" ]; then
+	# An existing install: bring it up to date. Idempotent; on an install from
+	# before HTTPS it creates the certificate authority, moves the app to
+	# 127.0.0.1 and prints the new address and the root's fingerprint.
+	"/usr/local/bin/$APP" upgrade-tls
+	if [ -d /run/systemd/system ]; then
+		systemctl restart docwiki-web docwiki-worker
+		log "upgraded and restarted. Check with: docwiki doctor"
 	fi
+elif [ -d /run/systemd/system ]; then
+	log "new install: now run  docwiki-firstboot && systemctl restart docwiki-web docwiki-worker docwiki-backup.timer caddy"
 fi

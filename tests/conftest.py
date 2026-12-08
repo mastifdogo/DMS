@@ -34,6 +34,10 @@ def env(tmp_path, monkeypatch):
     monkeypatch.setenv("DOCWIKI_WORK_DIR", str(tmp_path / "work"))
     monkeypatch.setenv("DOCWIKI_SECRET_KEY", "test-secret")
     monkeypatch.setenv("DOCWIKI_AUTH_DISABLED", "1")
+    # Most tests talk to the app directly over plain http; test_tls.py turns this on.
+    monkeypatch.setenv("DOCWIKI_BEHIND_CADDY", "0")
+    monkeypatch.setenv("DOCWIKI_CADDY_DIR", str(tmp_path / "caddy"))
+    monkeypatch.delenv("TLS_NAMES", raising=False)
     monkeypatch.setenv("DOCWIKI_STABLE_SECONDS", "0")
     config.reset_settings()
     storage._cache = None

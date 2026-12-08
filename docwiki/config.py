@@ -46,8 +46,10 @@ class Settings:
     db_path: Path
     work_dir: Path
     env_file: Path
-    host: str
     port: int
+    behind_caddy: bool
+    tls_names: tuple[str, ...]
+    caddy_dir: Path
     secret_key: str = field(repr=False)
     secret_key_is_ephemeral: bool
     auth_enabled: bool
@@ -120,8 +122,12 @@ def get_settings() -> Settings:
         db_path=Path(get("DOCWIKI_DB_PATH", "/var/lib/docwiki/docwiki.db")),
         work_dir=Path(get("DOCWIKI_WORK_DIR", "/var/tmp/docwiki")),
         env_file=env_file,
-        host=get("DOCWIKI_HOST", "0.0.0.0"),
         port=int(get("DOCWIKI_PORT", "8080")),
+        # 1 (the default, and what the container has): the app is only reached
+        # through Caddy, over HTTPS. 0 is for running it on your own machine.
+        behind_caddy=_bool(get("DOCWIKI_BEHIND_CADDY", "1")),
+        tls_names=tuple(get("TLS_NAMES", "").replace(",", " ").split()),
+        caddy_dir=Path(get("DOCWIKI_CADDY_DIR", "/etc/caddy/docwiki")),
         secret_key=secret,
         secret_key_is_ephemeral=ephemeral,
         auth_enabled=not _bool(get("DOCWIKI_AUTH_DISABLED", "0")),

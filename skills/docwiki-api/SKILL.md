@@ -1,6 +1,6 @@
 ---
 name: docwiki-api
-description: Build or fix a program that talks to DocWiki, the self-hosted document archive (mastifdogo/DMS) that OCRs scans and serves them over a JSON API at /api/v1. Use whenever another server, container, script or app needs to search, read, upload or edit DocWiki documents, show scans or page images, ask DocWiki questions answered by Claude, or fetch Claude-written summary pages. Typical cases are the separate wiki, a dashboard, a bot, a sync or backup job, a scanner upload script. Also use when debugging such a client (401, 403, 429, 503, missing citations, local_only handling) or when the task mentions a DocWiki token (dwk_...), [[doc:123]] citations, or "the document archive API".
+description: Build or fix a program that talks to DocWiki, the self-hosted document archive (mastifdogo/DMS) that OCRs scans and serves them over a JSON API at /api/v1. Use whenever another server, container, script or app needs to search, read, upload or edit DocWiki documents, show scans or page images, ask DocWiki questions answered by Claude, or fetch Claude-written summary pages. Typical cases are the separate wiki, a dashboard, a bot, a sync or backup job, a scanner upload script. Also use when debugging such a client (401, 403, 429, 503, certificate not trusted, missing citations, local_only handling) or when the task mentions a DocWiki token (dwk_...), [[doc:123]] citations, or "the document archive API".
 ---
 
 # Using the DocWiki API
@@ -18,8 +18,15 @@ wins over the reference if they differ.
 
 ## What you need from the user
 
-- **The address** of DocWiki, for example `http://192.168.1.50:8080` or its
-  Tailscale name. The API is under `/api/v1`.
+- **The address** of DocWiki, always `https://` and a name its certificate
+  covers, for example `https://dms.lan` or its Tailscale name. The API is
+  under `/api/v1`. An address of the form `http://…:8080` is from before
+  API 1.1 and no longer answers: change it.
+- **DocWiki's root certificate.** DocWiki signs its own certificate with a
+  certificate authority it created, so your program must be given the root
+  once. It is public: `http://<docwiki-name>/ca.crt`. Have the user confirm
+  its fingerprint against DocWiki's console (see "HTTPS" below), then keep
+  the file with the program's config and point `DOCWIKI_CA` at it.
 - **A token.** The user creates one per program on the DocWiki machine and it
   is shown once:
 
@@ -31,8 +38,10 @@ wins over the reference if they differ.
   put the token in the program's own config; do not ask them to paste it into
   the chat, and never write it into code, a repository, an image or a log.
 
-Read both from the environment (`DOCWIKI_URL`, `DOCWIKI_TOKEN`) or a config
-file that only the service user can read (mode 0600 or 0640). If the program
+Read the address and token from the environment (`DOCWIKI_URL`,
+`DOCWIKI_TOKEN`, and `DOCWIKI_CA` for the root's path) or a config file that
+only the service user can read (mode 0600 or 0640). The root certificate is
+not a secret and can be world-readable. If the program
 ships as a container template, leave the token out of the image and have it
 set on first boot or by hand, the same as any other secret.
 
@@ -46,7 +55,7 @@ worked example of authentication, error handling, uploads and paging.
 ```python
 from docwiki_client import DocWiki, DocWikiError
 
-dw = DocWiki()                       # DOCWIKI_URL and DOCWIKI_TOKEN from the environment
+dw = DocWiki()                       # DOCWIKI_URL, DOCWIKI_TOKEN and DOCWIKI_CA from the environment
 for doc in dw.documents(q="water invoice", tag="housing"):
     print(doc["id"], doc["title"], doc["document_date"])
 
@@ -58,8 +67,8 @@ if result["status"] == "answered":
     print(result["answer"])          # Markdown with [[doc:12]] citations
 ```
 
-It also runs from a shell, which is the quickest way to check an address and
-token: `python docwiki_client.py status`.
+It also runs from a shell, which is the quickest way to check an address,
+certificate and token: `python docwiki_client.py status`.
 
 ## Things that are easy to get wrong
 
@@ -131,16 +140,48 @@ links), page through `GET /documents` once, then poll with
 `updated_since=<time of the last poll>` every few minutes. Use `id` as the
 key: titles change, ids do not. Nothing is ever deleted through the API.
 
-**Plain HTTP.** DocWiki has no TLS of its own. Call it over the LAN or
-Tailscale. If your program is reachable from the internet, it must not
-forward requests to DocWiki without its own login in front, and the browser
-must never see the token: fetch files and page images on your server and
-pass them on, do not hand out DocWiki URLs that need the token.
+**HTTPS, with a root you have to be given.** DocWiki answers only over
+HTTPS, with a certificate from its own certificate authority. Three rules:
+
+- *Trust the root, never skip the check.* Load DocWiki's `ca.crt` in
+  addition to the system's certificates (the client does this from
+  `DOCWIKI_CA`; in other languages: `curl --cacert`, Node's
+  `NODE_EXTRA_CA_CERTS`, Go's `x509.SystemCertPool()` plus
+  `AppendCertsFromPEM`). Do not write `verify=False`, `-k`,
+  `rejectUnauthorized: false` or `InsecureSkipVerify`, not even "for now" or
+  behind a setting: the token and the documents would go to whoever answers.
+- *Fetch the root over HTTP, but check it out of band.* `/ca.crt` on port 80
+  is the only thing DocWiki serves without TLS. A file fetched that way
+  proves nothing by itself, so show its SHA-256 fingerprint
+  (`openssl x509 -in ca.crt -noout -fingerprint -sha256`) and have the user
+  compare it with the one on DocWiki's console (`docwiki doctor`, or the
+  login message) before the program starts trusting it. If your program has
+  a setup step, make this comparison part of it.
+- *Report a certificate failure as what it is.* It is not "unreachable" and
+  not a bad token. The client raises `DocWikiError` with
+  `certificate_problem` true and the message "certificate not trusted:
+  install DocWiki's root from /ca.crt and check its fingerprint". Causes, in
+  the order to check them: `DOCWIKI_CA` not set or pointing at an old file;
+  DocWiki was rebuilt and has a new root (`tls.root_sha256` in `/status`
+  changed; fetch and confirm the new one); the address is a name or IP the
+  certificate does not cover (the owner runs `docwiki tls add-name <name>`
+  on the DocWiki machine); the program's clock is badly wrong.
+
+Send API calls to `https://` directly. Port 80 redirects, but a client that
+relies on the redirect has already sent its token unencrypted.
+
+If your program is reachable from the internet, it must not forward requests
+to DocWiki without its own login in front, and the browser must never see
+the token: fetch files and page images on your server and pass them on, do
+not hand out DocWiki URLs that need the token. A person's browser opening
+DocWiki's own pages (`links.web`) needs the root installed on that device
+too.
 
 ## Checking your work
 
 Before calling a client finished, run it against a real DocWiki if one is
-reachable and confirm: `status` succeeds; a wrong token gives one clear
+reachable and confirm: `status` succeeds over https with the root loaded and
+fails with the certificate error without it; a wrong token gives one clear
 error and no retry storm; a search returns documents; a document's pages
 have text; and, if the program writes, a test upload reaches `done` and a
 `PATCH` shows up on re-reading. If no instance is reachable, say plainly

@@ -7,6 +7,7 @@
 #   - database, on the container's own disk
 #   - login (admin, random password, must be changed at the first login)
 #   - API token for the wiki
+#   - certificate authority (Caddy's), and the Caddyfile for its names
 # and checks that /data is the NAS folder and writable.
 # Safe to run again: it stops at once if the state file exists, and each step
 # checks before it acts. Works without systemd, so it can be tried in a chroot.
@@ -21,7 +22,6 @@ ENV_EXAMPLE=/opt/$APP/$APP.env.example
 DATA_DIR=/data
 PASSWORD_FILE=/root/$APP-admin-password
 TOKEN_FILE=/root/$APP-api-token
-PORT=8080
 PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export PATH
 
@@ -46,9 +46,6 @@ if [ ! -s "$ENV_FILE" ]; then
 	chmod 0640 "$ENV_FILE.new"
 	mv "$ENV_FILE.new" "$ENV_FILE"
 fi
-port=$(sed -n 's/^DOCWIKI_PORT=//p' "$ENV_FILE" | tail -n1)
-[ -n "$port" ] && PORT=$port
-
 # --- Database (on this disk; `docwiki` commands run as the docwiki user) -----------
 log "creating the database"
 install -d -m 0750 -o "$APP" -g "$APP" "/var/lib/$APP" "/var/lib/$APP/work"
@@ -93,10 +90,8 @@ fi
 case "$data_state" in
 ok)
 	log "$DATA_DIR is mounted and writable"
-	data_note="$DATA_DIR  (the NAS folder; drop scans into $DATA_DIR/consume)"
 	;;
 "not mounted")
-	data_note="NOT MOUNTED at first boot. Fix on the Proxmox host, then run: docwiki doctor"
 	log "WARNING: $DATA_DIR is not a mount. DocWiki will run but store nothing until it is."
 	log "  On the Proxmox host (not in this container), with <ctid> this container's number:"
 	log "    pct shutdown <ctid>"
@@ -105,7 +100,6 @@ ok)
 	log "    pct start <ctid>"
 	;;
 *)
-	data_note="NOT WRITABLE at first boot. Fix on the Proxmox host, then run: docwiki doctor"
 	log "WARNING: $DATA_DIR is mounted but the $APP user (UID $uid) cannot write to it."
 	log "  Its owner here is $(stat -c '%U:%G (%u:%g)' "$DATA_DIR" 2>/dev/null || echo unknown)."
 	log "  On the Proxmox host (not in this container), one of:"
@@ -117,32 +111,21 @@ ok)
 	;;
 esac
 
-# Above the console's login prompt, so nobody has to log in to find the web
-# page. agetty replaces \4 with the container's IPv4 address.
-cat >/etc/issue <<ISSUE
-Debian GNU/Linux \\n \\l
+# --- HTTPS -----------------------------------------------------------------------
+# The names the certificate covers (this container's hostname, <hostname>.lan
+# and its address), the Caddyfile, and Caddy's certificate authority: created
+# here, in this container, never in the image. Caddy itself starts after this.
+log "setting up HTTPS (certificate authority, names)"
+$APP tls setup || { log "could not set up HTTPS"; exit 1; }
+[ -s /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.crt ] || { log "Caddy did not create its certificate authority"; exit 1; }
 
-  DocWiki: open http://\\4:$PORT/ in a web browser
-
-ISSUE
-
-cat >/etc/motd <<MOTD
-
-  DocWiki
-  Web:       http://<this container's address>:$PORT/     (address: hostname -I)
-  Login:     admin / the password in $PASSWORD_FILE
-             (you choose your own at the first login; delete the file afterwards)
-  API token: $TOKEN_FILE   (for the wiki server; more: docwiki api-token create NAME)
-  Settings:  $ENV_FILE
-             Claude is off until ANTHROPIC_API_KEY is set there. Then:
-             systemctl restart docwiki-web docwiki-worker
-  Data:      $data_note
-  Check:     docwiki doctor
-  Logs:      journalctl -u docwiki-web -u docwiki-worker -f
-             journalctl -u docwiki-firstboot
-
-MOTD
+# /etc/motd and /etc/issue: the https address, where the root certificate is
+# and its fingerprint, where the login is.
+$APP motd --data-state "$data_state"
 
 # Last, so a run that failed part-way is tried again at the next boot.
 date -u +%Y-%m-%dT%H:%M:%SZ >"$STATE"
-log "done. Web: http://$(hostname -I 2>/dev/null | awk '{print $1}'):$PORT/  login: admin / see $PASSWORD_FILE"
+first_name=$($APP tls names 2>/dev/null | head -n1)
+fingerprint=$($APP tls names 2>&1 >/dev/null | sed -n 's/^root SHA-256 //p')
+log "done. Web: https://$first_name/   login: admin / see $PASSWORD_FILE"
+log "Root certificate: http://$first_name/ca.crt   SHA-256 $fingerprint"

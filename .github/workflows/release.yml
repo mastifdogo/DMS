@@ -1,0 +1,175 @@
+# Tests, builds the app tarball and the Proxmox LXC template, and publishes
+# them as a GitHub Release.
+#
+# Run it by pushing a version tag (git tag v0.2.0 && git push origin v0.2.0),
+# or from the Actions tab: Release → Run workflow → enter a tag (it is created
+# on the selected branch's latest commit). Tag only a commit whose CI is green.
+#
+# Release assets:
+#   docwiki-<tag>-linux-amd64.tar.gz         the app and its deploy scripts
+#   debian-13-docwiki_<tag>_amd64.tar.zst    Proxmox CT template
+#   openapi.json                             the API's description
+#   SHA256SUMS
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to create, e.g. v0.2.0 (a tag with a suffix, such as v0.2.0-rc.1, is published as a pre-release)'
+        required: true
+        type: string
+
+permissions:
+  contents: write # create the release and upload assets
+
+concurrency:
+  group: release-${{ inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      VERSION: ${{ inputs.tag || github.ref_name }}
+      SUITE: trixie # the Debian release the template is built on
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Check the tag
+        run: |
+          if ! [[ "$VERSION" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.]+)?$ ]]; then
+            echo "::error::release tags must look like v1.2.3 or v1.2.3-rc.1 (got '$VERSION')"
+            exit 1
+          fi
+
+      - name: Install image build tools
+        timeout-minutes: 10
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          get() { curl -fsSL --retry 5 --retry-all-errors --connect-timeout 20 --max-time 300 "$1" -o "$2"; }
+          get "https://deb.debian.org/debian/dists/$SUITE/main/binary-all/Packages.xz" "$work/Packages.xz"
+          for pkg in debian-archive-keyring mmdebstrap; do
+            read -r file sum < <(xz -dc "$work/Packages.xz" | awk -v p="$pkg" '
+              $1 == "Package:" { hit = ($2 == p) }
+              hit && $1 == "Filename:" { f = $2 }
+              hit && $1 == "SHA256:" { s = $2 }
+              hit && f && s { print f, s; exit }') || true
+            [ -n "$file" ] || { echo "::error::$pkg not found on deb.debian.org"; exit 1; }
+            get "https://deb.debian.org/debian/$file" "$work/$pkg.deb"
+            echo "$sum  $work/$pkg.deb" | sha256sum -c -
+          done
+          sudo dpkg -i --force-depends "$work/debian-archive-keyring.deb" "$work/mmdebstrap.deb"
+          command -v zstd >/dev/null
+          mmdebstrap --version
+
+      - name: Test
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-fra tesseract-ocr-osd ocrmypdf poppler-utils ghostscript unpaper pngquant
+          python -m pip install --quiet --require-hashes -r requirements-dev.lock
+          make test PYTHON=python
+
+      - name: Build the release tarball
+        run: make release VERSION="$VERSION"
+
+      - name: Build the LXC template
+        run: |
+          sudo deploy/lxc-template/build-lxc-template.sh \
+            --suite "$SUITE" --version "$VERSION" \
+            --release "dist/docwiki-$VERSION-linux-amd64.tar.gz"
+          sudo chown -R "$(id -u):$(id -g)" dist
+
+      - name: Check the template
+        # Catches an image nobody could log in to, or one with shared secrets
+        # or a built-in certificate authority, before it is published.
+        run: make check VERSION="$VERSION"
+
+      - name: First boot in a chroot of the template
+        run: sudo deploy/lxc-template/test-firstboot.sh "dist/debian-13-docwiki_${VERSION}_amd64.tar.zst"
+
+      - name: The API description
+        run: |
+          DOCWIKI_ENV_FILE=/nonexistent python -m docwiki.cli openapi > dist/openapi.json
+          python -c 'import json; d = json.load(open("dist/openapi.json")); print("API", d["info"]["version"], d["servers"][0]["url"])'
+
+      - name: Checksums
+        run: cd dist && sha256sum "docwiki-$VERSION-linux-amd64.tar.gz" "debian-13-docwiki_${VERSION}_amd64.tar.zst" openapi.json > SHA256SUMS && cat SHA256SUMS
+
+      - name: Release notes
+        run: |
+          base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$VERSION"
+          docs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$VERSION/docs"
+          tpl="debian-13-docwiki_${VERSION}_amd64.tar.zst"
+          sum=$(awk -v f="$tpl" '$2 == f { print $1 }' dist/SHA256SUMS)
+          api=$(python -c 'import json; print(json.load(open("dist/openapi.json"))["info"]["version"])')
+          cat > notes.md <<EOF
+          ## DocWiki is now HTTPS only (API $api)
+
+          **API clients, the wiki included, must change \`http://…:8080\` to \`https://<name>\` and trust DocWiki's new root certificate. The old address no longer answers.**
+
+          How: fetch the root from \`http://<name>/ca.crt\`, compare its SHA-256 fingerprint with the one on DocWiki's console (\`docwiki doctor\`), and give it to the program (\`DOCWIKI_CA=/path/to/ca.crt\` for the bundled client, \`curl --cacert\`, \`NODE_EXTRA_CA_CERTS\`). Paths, bodies and tokens are unchanged. Details: [api.md]($docs/api.md). Browsers and phones: [https.md]($docs/https.md).
+
+          Each container creates its own certificate authority at first boot; the template contains none. A rebuilt container has a new root.
+
+          ## New install: Proxmox LXC template
+
+          On the Proxmox host (as root):
+
+          \`\`\`sh
+          wget -P /var/lib/vz/template/cache $base/$tpl
+          echo "$sum  /var/lib/vz/template/cache/$tpl" | sha256sum -c
+          \`\`\`
+
+          Then create the container (unprivileged, **nesting on**), with \`<ctid>\` a free number, and give it the NAS folder **before** the first start:
+
+          \`\`\`sh
+          pct create <ctid> local:vztmpl/$tpl --hostname dms --unprivileged 1 --features nesting=1 --cores 2 --memory 2048 --swap 512 --rootfs local-lvm:16 --net0 name=eth0,bridge=vmbr0,ip=dhcp --password
+          pct set <ctid> -mp0 /mnt/pve/nas/docwiki,mp=/data
+          pct start <ctid>
+          pct exec <ctid> -- cat /etc/motd
+          \`\`\`
+
+          The last command shows the https address, the root certificate's fingerprint and where the first password is. Full steps, including the NAS mount on the host: [install-proxmox.md]($docs/install-proxmox.md).
+
+          ## Upgrading an existing container
+
+          In the container, as root (take a Proxmox snapshot first):
+
+          \`\`\`sh
+          cd /root && wget $base/docwiki-$VERSION-linux-amd64.tar.gz
+          tar -xzf docwiki-$VERSION-linux-amd64.tar.gz
+          INSTALL_PACKAGES=1 sh docwiki-$VERSION/deploy/install.sh
+          \`\`\`
+
+          Coming from 0.1, this installs Caddy, creates the certificate authority, moves the app behind it and prints the new address and fingerprint. See [operations.md]($docs/operations.md).
+
+          ## Files
+
+          \`SHA256SUMS\` lists the checksums of the template, the app tarball and \`openapi.json\`.
+          EOF
+          sed -i 's/^          //' notes.md
+          cat notes.md
+
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          assets=("dist/docwiki-$VERSION-linux-amd64.tar.gz" "dist/debian-13-docwiki_${VERSION}_amd64.tar.zst" dist/openapi.json dist/SHA256SUMS)
+          if gh release view "$VERSION" >/dev/null 2>&1; then
+            # A re-run: replace the assets, keep the release.
+            gh release upload "$VERSION" "${assets[@]}" --clobber
+            gh release edit "$VERSION" --notes-file notes.md
+          else
+            prerelease=()
+            [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
+            gh release create "$VERSION" "${assets[@]}" \
+              --title "DocWiki $VERSION" --notes-file notes.md --target "$GITHUB_SHA" "${prerelease[@]}"
+          fi

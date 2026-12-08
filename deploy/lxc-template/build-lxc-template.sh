@@ -8,7 +8,8 @@
 #   sudo deploy/lxc-template/build-lxc-template.sh --release dist/docwiki-v0.1.0-linux-amd64.tar.gz
 #
 # The template holds no secrets: no SSH host keys, machine-id, env file,
-# database, login or API key. Each container makes its own at first boot
+# database, login, API key or certificate authority. Each container makes its
+# own at first boot
 # (docwiki-firstboot).
 set -euo pipefail
 
@@ -21,12 +22,13 @@ APP_USER_UID=990 # fixed, so the NAS folder can be chown'ed for it on the host (
 BASE_PACKAGES=(systemd-sysv dbus login iproute2 iputils-ping ifupdown isc-dhcp-client openssh-server
 	ca-certificates curl less nano procps tzdata)
 # Units to enable in the image.
-UNITS=(docwiki-firstboot.service docwiki-web.service docwiki-worker.service docwiki-backup.timer)
+UNITS=(docwiki-firstboot.service docwiki-web.service docwiki-worker.service docwiki-backup.timer caddy.service)
 # OCR languages whose data must be in the image.
 LANGS=(eng fra osd)
 # Files that must exist in the finished image; the build fails if one is missing.
 REQUIRE=(usr/bin/login sbin/init usr/sbin/sshd usr/bin/tesseract usr/bin/ocrmypdf usr/bin/pdftoppm
-	usr/bin/pdftotext usr/bin/gs usr/bin/unpaper usr/bin/pngquant usr/bin/sqlite3
+	usr/bin/pdftotext usr/bin/gs usr/bin/unpaper usr/bin/pngquant usr/bin/sqlite3 usr/bin/caddy usr/bin/openssl
+	etc/systemd/system/caddy.service.d/docwiki.conf
 	opt/docwiki/venv/bin/python opt/docwiki/venv/bin/uvicorn opt/docwiki/prompts
 	usr/local/bin/docwiki usr/local/sbin/docwiki-firstboot)
 # Run inside the finished image as the service user: OCRs a generated page in
@@ -190,10 +192,26 @@ fi
 # And that it runs: the same binaries, user and libraries the container will have.
 in_root runuser -u $APP -- sh -c 'cd /tmp && $SMOKE_TEST' || { echo "the smoke test failed inside the image" >&2; exit 1; }
 
+[ "\$(in_root id -un caddy)" = caddy ] || { echo "the image has no caddy user" >&2; exit 1; }
+# Caddy's unit must be the one that lets it open ports 80 and 443 as its own user.
+in_root sh -c 'grep -q "^AmbientCapabilities=.*CAP_NET_BIND_SERVICE" /usr/lib/systemd/system/caddy.service /lib/systemd/system/caddy.service 2>/dev/null' ||
+	{ echo "caddy.service does not grant CAP_NET_BIND_SERVICE" >&2; exit 1; }
+
 # No secrets, nothing that must be unique per container, and no caches.
-for f in etc/$APP/$APP.env etc/$APP/provisioned var/lib/$APP/$APP.db root/$APP-admin-password root/$APP-api-token; do
+for f in etc/$APP/$APP.env etc/$APP/provisioned var/lib/$APP/$APP.db root/$APP-admin-password root/$APP-api-token \\
+	etc/caddy/docwiki/Caddyfile etc/caddy/docwiki/root.crt; do
 	[ ! -e "\$root/\$f" ] || { echo "the image must not contain /\$f" >&2; exit 1; }
 done
+# Above all no certificate authority: every container creates its own at
+# first boot. One baked into the image would be the same root, with the same
+# key, in every container ever made from it. (Running caddy, even just
+# "caddy validate", creates one: nothing in the build may do that.)
+for d in var/lib/caddy/.local var/lib/caddy/.config root/.local/share/caddy root/.config/caddy; do
+	[ ! -e "\$root/\$d" ] || { echo "the image contains Caddy data (/\$d): a certificate authority must never be built in" >&2; exit 1; }
+done
+if find "\$root/var/lib/caddy" "\$root/root" "\$root/etc/caddy" \\( -name '*.key' -o -name 'root.crt' -o -name 'intermediate.crt' \\) 2>/dev/null | grep -q .; then
+	echo "the image contains certificate or key files under /var/lib/caddy, /root or /etc/caddy" >&2; exit 1
+fi
 rm -f "\$root"/etc/ssh/ssh_host_*
 : >"\$root/etc/machine-id"
 rm -f "\$root/var/lib/dbus/machine-id" "\$root/etc/hostname"

@@ -6,21 +6,30 @@ an API. Tesseract does the OCR locally; the
 Claude API (optional) cleans up text, reads hard pages, fills in metadata and
 answers questions. It ships as a Proxmox LXC template.
 
-**Status: milestone 4 of 5.** Working now: ingest from a watched folder or by
-upload, text extraction (PDF text layer, otherwise OCRmyPDF/Tesseract),
-searchable PDF/A archive copies, full-text search, the Claude steps (reading
-low-confidence pages, catalogue details, review queue, spend cap, batch
-import), the Ask page, a JSON API, and the Proxmox LXC template build
-(`deploy/`: installer, systemd units, first-boot setup, build and test
-scripts). Not yet built: the GitHub release workflow and the install guide.
+It is served over HTTPS only, through Caddy with a certificate authority
+that each container creates for itself at first boot; you install its root
+certificate once on each device ([docs/https.md](docs/https.md)).
 
-Build the template (as root, on Debian or Ubuntu with `mmdebstrap`, `zstd`
-and `debian-archive-keyring`):
+- Install on Proxmox: [docs/install-proxmox.md](docs/install-proxmox.md)
+- Trusting the certificate, names, rebuilds: [docs/https.md](docs/https.md)
+- Upgrades, backups, restore: [docs/operations.md](docs/operations.md)
+- The API, for the wiki and other programs: [docs/api.md](docs/api.md)
+
+**What has been tested and what has not.** The template is built and checked
+on every push (`.github/workflows/ci.yml`): unit tests, the image's contents,
+and first boot in a chroot of the image with Caddy running as its own user
+and the API called over HTTPS. It has **not** been booted on a real Proxmox
+host by the author, nor run against real NFS or the live Claude API. The
+first-boot checklist is in [docs/install-proxmox.md](docs/install-proxmox.md),
+steps 7 to 10.
+
+Build the template yourself (as root, on Debian or Ubuntu with `mmdebstrap`,
+`zstd` and `debian-archive-keyring`):
 
 ```sh
-make template VERSION=v0.1.0       # dist/debian-13-docwiki_v0.1.0_amd64.tar.zst
-make check VERSION=v0.1.0          # static checks on the image
-make test-template VERSION=v0.1.0  # first boot in a chroot of the image
+make template VERSION=v0.2.0       # dist/debian-13-docwiki_v0.2.0_amd64.tar.zst
+make check VERSION=v0.2.0          # static checks on the image
+make test-template VERSION=v0.2.0  # first boot in a chroot of the image
 ```
 
 The wiki itself is a separate program in a container of its own. It reads and

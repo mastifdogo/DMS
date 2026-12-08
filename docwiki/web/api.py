@@ -15,11 +15,14 @@ from fastapi.responses import JSONResponse
 from markupsafe import escape
 from pydantic import BaseModel, Field
 
-from .. import __version__, ask as ask_module, claude, db, index, ingest, review, spend, storage, summary
+from .. import __version__, ask as ask_module, claude, db, index, ingest, review, spend, storage, summary, tls
 from ..config import get_settings
 from . import files, uploads
 
 PREFIX = "/api/v1"
+# The API's own version, apart from the app's. 1.1: HTTPS only (the paths,
+# bodies and tokens of 1.0 are unchanged), and `tls` in /status.
+API_VERSION = "1.1.0"
 
 
 def get_conn():
@@ -39,6 +42,35 @@ class DocumentPatch(BaseModel):
     doc_type: str | None = Field(None, max_length=100)
     tags: list[str] | None = Field(None, description="Replaces all tags. The tag local_only keeps the document "
                                                      "away from the Claude API.")
+
+
+class NasStatus(BaseModel):
+    ok: bool
+    reason: str
+
+
+class ClaudeStatus(BaseModel):
+    state: Literal["ok", "no_key", "cap"]
+    spent_usd: float
+    cap_usd: float
+
+
+class TlsStatus(BaseModel):
+    root_sha256: str | None = Field(description="SHA-256 fingerprint of the root certificate served at /ca.crt, "
+                                                "colon-separated hex as `openssl x509 -fingerprint -sha256` prints it")
+    names: list[str] = Field(description="Hostnames and addresses the certificate covers")
+    leaf_expires: str | None = Field(description="When the certificate in use ends (UTC, ISO 8601); it is renewed "
+                                                 "long before. null: DocWiki could not see its own certificate")
+
+
+class Status(BaseModel):
+    version: str
+    api_version: str
+    nas: NasStatus
+    claude: ClaudeStatus
+    documents: dict[str, int] = Field(description="Number of documents by status")
+    needs_review: int
+    tls: TlsStatus
 
 
 class Question(BaseModel):
@@ -97,17 +129,26 @@ def full(conn: sqlite3.Connection, doc: sqlite3.Row) -> dict:
 
 
 def create_api() -> FastAPI:
-    api = FastAPI(title="DocWiki API", version=__version__, docs_url=None, redoc_url=None,
+    api = FastAPI(title="DocWiki API", version=API_VERSION, docs_url=None, redoc_url=None,
+                  # Mounted under PREFIX; the address is spelled out here instead.
+                  root_path_in_servers=False,
+                  servers=[{"url": "https://{host}" + PREFIX,
+                            "description": "HTTPS only, with a certificate from DocWiki's own certificate "
+                                           "authority: trust the root from http://{host}/ca.crt first",
+                            "variables": {"host": {"default": "dms.lan",
+                                                   "description": "A name in tls.names of GET /status"}}}],
                   description="Read, search, change and question the document archive. "
                               "Send `Authorization: Bearer <token>` with every request.")
 
-    @api.get("/status", summary="Whether the archive is usable right now")
+    @api.get("/status", summary="Whether the archive is usable right now", response_model=Status)
     def status(conn=Depends(get_conn)):
         settings = get_settings()
         nas = storage.check_data(settings, timeout=3)
         state = spend.state(conn, settings)
         return {
             "version": __version__,
+            "api_version": API_VERSION,
+            "tls": tls.info(settings),
             "nas": {"ok": nas.ok, "reason": nas.reason},
             "claude": {"state": state.code, "spent_usd": round(state.spent, 4), "cap_usd": state.cap},
             "documents": {row[0]: row[1] for row in conn.execute("SELECT status, COUNT(*) FROM documents GROUP BY 1")},
