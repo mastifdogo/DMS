@@ -396,7 +396,18 @@ def create_app() -> FastAPI:
 
     @app.get("/settings")
     def settings_page(request: Request):
-        return render(request, "settings.html")
+        settings = get_settings()
+        return render(request, "settings.html", tls=tls.info(settings) if settings.behind_caddy else None)
+
+    @app.get("/settings/root-certificate")
+    def root_certificate(request: Request):
+        """The root certificate as a download. It is public (Caddy also serves
+        it at /ca.crt); this is the same file, never a key."""
+        path = tls.root_file(get_settings())
+        if tls.fingerprint(path) is None:
+            raise HTTPException(404, "The root certificate has not been created yet: run dms upgrade-tls on the console.")
+        return Response(path.read_bytes(), media_type="application/x-pem-file",
+                        headers={"Content-Disposition": 'attachment; filename="dms-root.crt"'})
 
     @app.get("/updates")
     def updates_page(request: Request):

@@ -205,3 +205,23 @@ def test_client_never_skips_verification():
     client = dms_client.DMS("https://dms.lan", "dwk_x")
     assert client._tls.verify_mode == ssl.CERT_REQUIRED and client._tls.check_hostname
     assert "dwk_x" not in repr(client)
+
+
+def test_root_certificate_can_be_downloaded_from_settings(behind_caddy):
+    conn = db.connect(behind_caddy.db_path)
+    auth.set_password(conn, "admin", "a-long-enough-password", must_change=False)
+    conn.close()
+    with TestClient(app_module.create_app(), client=CADDY, base_url="https://dms.lan") as client:
+        refused = client.get("/settings/root-certificate", headers=via_caddy("192.168.1.20"), follow_redirects=False)
+        assert refused.status_code in (303, 401)
+        client.post("/login", data={"username": "admin", "password": "a-long-enough-password"},
+                    headers=via_caddy("192.168.1.20"), follow_redirects=False)
+        assert client.get("/settings/root-certificate", headers=via_caddy("192.168.1.20")).status_code == 404
+        root = make_root(behind_caddy.caddy_dir)
+        answer = client.get("/settings/root-certificate", headers=via_caddy("192.168.1.20"))
+        assert answer.status_code == 200 and answer.content == root.read_bytes()
+        assert 'filename="dms-root.crt"' in answer.headers["content-disposition"]
+        assert b"PRIVATE KEY" not in answer.content
+        page = client.get("/settings", headers=via_caddy("192.168.1.20")).text
+        assert "Download root certificate" in page and tls.fingerprint(root) in page
+        assert "https://dms.lan/api/v1" in page

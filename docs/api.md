@@ -27,7 +27,9 @@ needs two things:
 1. **The root certificate.** It is public and is served without a token at
    `http://<dms-name>/ca.crt` (plain HTTP, so it can be fetched before
    anything is trusted) and at `https://<dms-name>/ca.crt`. It is a PEM
-   file.
+   file. Signed in to DMS, **Settings → Connect another server →
+   Download root certificate** saves the same file as `dms-root.crt` and
+   shows its fingerprint and the addresses the certificate covers.
 2. **A check that it is the right one.** Compare its SHA-256 fingerprint
    with the one DMS prints on its own console (in the login message, and
    from `dms doctor`):

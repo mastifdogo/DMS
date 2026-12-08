@@ -20,6 +20,26 @@
   <p class="small muted">Forgotten it? On the container's console: <code>dms create-admin</code> prints a new one.</p>
 </div>
 {% endif %}
+{% if tls %}
+<div class="card">
+  <h2>Connect another server</h2>
+  <p>A program that uses the API must trust this DMS's root certificate. It is a public file, not a key.</p>
+  {% if tls.root_sha256 %}
+  <a class="button primary" href="/settings/root-certificate" download="dms-root.crt" title="Save the root certificate as dms-root.crt">Download root certificate</a>
+  <dl>
+    <dt>Address</dt><dd>{% for name in tls.names %}<code>https://{{ name }}/api/v1</code>{{ ", " if not loop.last }}{% else %}none{% endfor %}</dd>
+    <dt>Root SHA-256</dt><dd><code class="fingerprint">{{ tls.root_sha256 }}</code></dd>
+  </dl>
+  <p class="small muted">On the other server, point the program at the file (<code>DMS_CA=/path/to/dms-root.crt</code> for the
+    bundled Python client, <code>curl --cacert</code>, <code>NODE_EXTRA_CA_CERTS</code>) and check it with
+    <code>openssl x509 -in dms-root.crt -noout -fingerprint -sha256</code>: it must print the value above. The program must
+    use one of the addresses listed; add another on the container's console with <code>dms tls add-name &lt;name&gt;</code>.
+    It also needs a token: <code>dms api-token create &lt;name&gt;</code>.</p>
+  {% else %}
+  <div class="notice error" role="alert">The root certificate has not been created yet. On the container's console: <code>dms upgrade-tls</code>.</div>
+  {% endif %}
+</div>
+{% endif %}
 <div class="card">
   <h2>Everything else</h2>
   <p class="small muted">The Claude API key, the monthly spend cap, OCR languages and the names DMS answers to are set on the
