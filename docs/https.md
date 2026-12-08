@@ -1,6 +1,6 @@
-# HTTPS and DocWiki's certificate authority
+# HTTPS and DMS's certificate authority
 
-DocWiki is reached only over HTTPS. Inside the container, Caddy listens on
+DMS is reached only over HTTPS. Inside the container, Caddy listens on
 ports 80 and 443 and passes requests to the app, which listens on
 `127.0.0.1:8080` and nowhere else. There is no setting that brings plain HTTP
 back.
@@ -10,16 +10,16 @@ The certificate is signed by a certificate authority (CA) that Caddy creates
 the template contains none. Nothing outside your network is involved.
 
 The price is one step per device: each device (and each program, such as the
-wiki) that opens DocWiki must be told once to trust this CA's root
+wiki) that opens DMS must be told once to trust this CA's root
 certificate. Until then it shows a certificate warning.
 
-> **This root can sign a certificate for any name**, not only DocWiki's. A
+> **This root can sign a certificate for any name**, not only DMS's. A
 > device that trusts it would accept a fake `yourbank.com` from whoever holds
 > the root's key. The key lives in the container
 > (`/var/lib/caddy/.local/share/caddy/pki/authorities/local/root.key`).
 > Protect the container the way you would a password manager: no extra
 > software in it, no access for others, and remove the root from a device
-> again when you stop using DocWiki.
+> again when you stop using DMS.
 
 ## 1. Read the fingerprint from the console
 
@@ -31,7 +31,7 @@ prompt, in the login message, and by:
 docwiki doctor
 ```
 
-It looks like `3B:9F:…:A1` (32 pairs). The same value is on DocWiki's Status
+It looks like `3B:9F:…:A1` (32 pairs). The same value is on DMS's Status
 page and in `GET /api/v1/status` (`tls.root_sha256`), but those are only
 proof once the connection is already trusted.
 
@@ -43,7 +43,7 @@ On the device, open (plain http, on purpose: nothing is trusted yet):
 http://<docwiki-name>/ca.crt
 ```
 
-This is the only thing DocWiki serves without HTTPS; every other http
+This is the only thing DMS serves without HTTPS; every other http
 address redirects. The file is public. It is a certificate, not a key.
 
 ## 3. Compare, then install
@@ -134,7 +134,7 @@ show the fingerprint.
 
 **Browsers honour this "user" CA; many apps do not.** Chrome and Firefox
 (Firefox: enable "Use third party CA certificates" in its settings) will
-open DocWiki without a warning. An app that talks to DocWiki only trusts it
+open DMS without a warning. An app that talks to DMS only trusts it
 if its developer allowed user CAs.
 
 ### Programs: the wiki and other API clients
@@ -173,7 +173,7 @@ fails, nothing changes. The names are kept in `TLS_NAMES` in
   hostname, usually already listed) and its `100.x` address:
   `docwiki tls add-name 100.101.102.103`.
 - **Full Tailscale names (`….ts.net`) are different.** Caddy never signs
-  these with DocWiki's CA. It asks the Tailscale service in the container for
+  these with DMS's CA. It asks the Tailscale service in the container for
   Tailscale's own, publicly trusted certificate instead. That needs HTTPS
   certificates enabled for your tailnet (Tailscale admin console, DNS) and
   `TS_PERMIT_CERT_UID=caddy` in `/etc/default/tailscaled`, then
@@ -200,7 +200,7 @@ quickly on a wrong clock.
 
 ## Backups and rebuilding the container
 
-**The CA's key is never in DocWiki's backups.** `/data/backups` holds only
+**The CA's key is never in DMS's backups.** `/data/backups` holds only
 the database. Do not copy `/var/lib/caddy` to the NAS: anyone who can read
 that share could then sign certificates your devices trust.
 

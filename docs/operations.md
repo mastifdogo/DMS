@@ -1,4 +1,4 @@
-# Running DocWiki
+# Running DMS
 
 All commands run in the container, as root.
 
@@ -14,14 +14,14 @@ journalctl -u docwiki-web -u docwiki-worker -u caddy -f
 
 ## Updates
 
-DocWiki installs new releases from GitHub itself (since 0.2.1).
+DMS installs new releases from GitHub itself (since 0.2.1).
 
 - **In the browser:** Updates (at the foot of the sidebar) → **Check now**. If there
   is a newer release it is installed at once; the page stops answering for
-  about a minute while DocWiki restarts.
+  about a minute while DMS restarts.
 - **On the console:** `docwiki update` does the same and prints the result.
 - **Automatically:** off by default. Turn it on with the button on the Status
-  page or `docwiki update --auto on`; DocWiki then checks once a day, around
+  page or `docwiki update --auto on`; DMS then checks once a day, around
   3 at night.
 - **A new container** asks for the newest release once, at first boot, so an
   old template does not stay old.
@@ -30,7 +30,7 @@ What an update does, in order: finds the newest published release of
 `mastifdogo/DMS` (pre-releases are skipped); downloads it and checks it
 against the release's `SHA256SUMS`; backs up the database to `/data/backups`;
 keeps a copy of the installed version; runs the release's installer; restarts
-DocWiki; and checks that it answers. If the installer fails or DocWiki does
+DMS; and checks that it answers. If the installer fails or DMS does
 not answer within a minute, the copy is put back and the Updates page says so.
 
 Things to know:

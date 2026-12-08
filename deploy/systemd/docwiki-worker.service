@@ -1,6 +1,6 @@
 # /etc/systemd/system/docwiki-worker.service
 [Unit]
-Description=DocWiki worker (consume folder, OCR, Claude, indexing)
+Description=DMS worker (consume folder, OCR, Claude, indexing)
 Documentation=https://github.com/mastifdogo/DMS
 Wants=network-online.target
 After=network-online.target

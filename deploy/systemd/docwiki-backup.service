@@ -1,6 +1,6 @@
 # /etc/systemd/system/docwiki-backup.service: run by docwiki-backup.timer.
 [Unit]
-Description=DocWiki database backup to /data/backups
+Description=DMS database backup to /data/backups
 Documentation=https://github.com/mastifdogo/DMS
 
 [Service]

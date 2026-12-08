@@ -1,7 +1,7 @@
-# Installing DocWiki on Proxmox
+# Installing DMS on Proxmox
 
 Commands marked **host** run in the Proxmox node's shell (Datacenter → the
-node → Shell). Commands marked **container** run inside the DocWiki container
+node → Shell). Commands marked **container** run inside the DMS container
 (`pct enter <ctid>` on the host, or the container's Console). `<ctid>` is the
 container's number, `<nas-ip>` and `<path>` are your NAS's address and export.
 
@@ -46,7 +46,7 @@ nfsstat -m
 
 Look for `vers=4.2` and `hard` on the `/mnt/pve/nas` line.
 
-## 3. The folder for DocWiki
+## 3. The folder for DMS
 
 **host**:
 
@@ -68,7 +68,7 @@ NAS, that is NFSv4 name mapping: set the same `Domain = …` in
 
 **host**. The template always has the same name and address; it is not
 rebuilt for every release, because a new container installs the newest
-DocWiki release itself at first boot.
+DMS release itself at first boot.
 
 ```bash
 wget -O /var/lib/vz/template/cache/debian-13-docwiki_amd64.tar.zst https://github.com/mastifdogo/DMS/releases/download/lxc-template/debian-13-docwiki_amd64.tar.zst
@@ -133,8 +133,8 @@ pct exec <ctid> -- cat /etc/motd
 The last one shows the address, the **root certificate's fingerprint**, and
 where the first password is (`/root/docwiki-admin-password`).
 
-At first boot the container also asks GitHub for the newest DocWiki release
-and installs it if the template is older, so DocWiki may restart once in the
+At first boot the container also asks GitHub for the newest DMS release
+and installs it if the template is older, so DMS may restart once in the
 first minutes. Later updates: the Updates page, see
 [operations.md](operations.md#updates).
 
@@ -156,7 +156,7 @@ router does give it: `docwiki tls add-name <name>`.
 
 ## 9. The Claude API key (optional)
 
-Without a key DocWiki runs with Tesseract only: search works; summaries,
+Without a key DMS runs with Tesseract only: search works; summaries,
 handwriting and Ask do not. **container**:
 
 ```bash

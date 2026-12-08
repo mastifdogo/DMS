@@ -107,7 +107,7 @@ def caddyfile(names: list[str], settings: Settings) -> str:
 \t\theader Content-Disposition "attachment; filename=\\"docwiki-root.crt\\""
 \t\tfile_server
 \t}}"""
-    return f"""# Written by DocWiki (docwiki tls ...). Do not edit: it is rewritten whenever
+    return f"""# Written by DMS (docwiki tls ...). Do not edit: it is rewritten whenever
 # the names change. The names are TLS_NAMES in {settings.env_file}.
 {{
 \t# Certificates from Caddy's own authority, created in this container.

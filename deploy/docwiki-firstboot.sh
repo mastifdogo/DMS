@@ -1,5 +1,5 @@
 #!/bin/sh
-# First boot of a DocWiki container. Installed as /usr/local/sbin/docwiki-firstboot
+# First boot of a DMS container. Installed as /usr/local/sbin/docwiki-firstboot
 # and run once by docwiki-firstboot.service, before the web and worker services.
 # It gives every container its own:
 #   - SSH host keys (if Proxmox didn't make them)
@@ -92,7 +92,7 @@ ok)
 	log "$DATA_DIR is mounted and writable"
 	;;
 "not mounted")
-	log "WARNING: $DATA_DIR is not a mount. DocWiki will run but store nothing until it is."
+	log "WARNING: $DATA_DIR is not a mount. DMS will run but store nothing until it is."
 	log "  On the Proxmox host (not in this container), with <ctid> this container's number:"
 	log "    pct shutdown <ctid>"
 	log "    pct set <ctid> -mp0 /mnt/pve/nas/docwiki,mp=$DATA_DIR"
@@ -107,7 +107,7 @@ ok)
 	log "    or, on the NAS: set the export to map all users to the folder's owner"
 	log "  If the owner shows as 'nobody' although it is set on the NAS: NFSv4 name"
 	log "  mapping. Set the same Domain in /etc/idmapd.conf on the host and the NAS."
-	log "  No restart needed: DocWiki retries by itself. Check with: docwiki doctor"
+	log "  No restart needed: DMS retries by itself. Check with: docwiki doctor"
 	;;
 esac
 

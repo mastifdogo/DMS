@@ -1,4 +1,4 @@
-# Debian packages DocWiki needs. One list, read by deploy/install.sh (manual
+# Debian packages DMS needs. One list, read by deploy/install.sh (manual
 # install) and deploy/lxc-template/build-lxc-template.sh (the template).
 # No NFS client: the Proxmox host mounts the NAS, the container never does.
 

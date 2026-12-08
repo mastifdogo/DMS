@@ -1,6 +1,6 @@
 # /etc/systemd/system/docwiki-firstboot.service: runs once per container.
 [Unit]
-Description=DocWiki first-boot setup (keys, login, database, /data check)
+Description=DMS first-boot setup (keys, login, database, /data check)
 Documentation=https://github.com/mastifdogo/DMS
 ConditionPathExists=!/etc/docwiki/provisioned
 After=local-fs.target

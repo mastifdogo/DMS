@@ -1,6 +1,6 @@
-# DocWiki API
+# DMS API
 
-DocWiki keeps the documents; the wiki is a separate program (in a container of
+DMS keeps the documents; the wiki is a separate program (in a container of
 its own) that reads and changes them through this API. Anything else on your
 network can use it the same way.
 
@@ -17,10 +17,10 @@ network can use it the same way.
 
 ## HTTPS and the certificate
 
-DocWiki is served only over HTTPS. The old address `http://…:8080` no longer
+DMS is served only over HTTPS. The old address `http://…:8080` no longer
 answers: the app listens on the container itself only, behind Caddy.
 
-The certificate is signed by a certificate authority that this DocWiki
+The certificate is signed by a certificate authority that this DMS
 container created for itself, so no client trusts it until told to. A client
 needs two things:
 
@@ -29,7 +29,7 @@ needs two things:
    anything is trusted) and at `https://<docwiki-name>/ca.crt`. It is a PEM
    file.
 2. **A check that it is the right one.** Compare its SHA-256 fingerprint
-   with the one DocWiki prints on its own console (in the login message, and
+   with the one DMS prints on its own console (in the login message, and
    from `docwiki doctor`):
 
    ```bash
@@ -45,10 +45,10 @@ and run `update-ca-certificates`). Never turn certificate checking off
 instead.
 
 Use a name the certificate covers: `GET /status` lists them in `tls.names`.
-The owner adds one on the DocWiki machine with `docwiki tls add-name <name>`.
+The owner adds one on the DMS machine with `docwiki tls add-name <name>`.
 Connecting by IP address works when that address is in the list.
 
-A rebuilt DocWiki container has a new root: every client must fetch and
+A rebuilt DMS container has a new root: every client must fetch and
 trust the new `ca.crt` (the fingerprint changes). The leaf certificate is
 replaced every few hours by itself; clients that trust the root notice
 nothing.
@@ -59,7 +59,7 @@ has already sent its token in clear text.
 
 ## Tokens
 
-Create, list and revoke tokens on the DocWiki machine:
+Create, list and revoke tokens on the DMS machine:
 
 ```bash
 docwiki api-token create wiki
@@ -77,7 +77,7 @@ docwiki api-token list
 docwiki api-token revoke wiki
 ```
 
-`create` prints the token once; DocWiki keeps only a hash, so it cannot be
+`create` prints the token once; DMS keeps only a hash, so it cannot be
 shown again. A read-only token can use every `GET` below but cannot change
 documents, upload, ask or request summaries (the last two cost API money).
 After 20 requests with a bad token in five minutes, an address is refused for
@@ -119,7 +119,7 @@ Search or list. All parameters are optional.
 `snippet_html` is already escaped, apart from the `<mark>` tags.
 
 `status` is `pending`, `processing`, `done` or `error`. `local_only: true`
-means DocWiki never sends the document to the Claude API. The API still
+means DMS never sends the document to the Claude API. The API still
 returns it to you; a program that passes text on to an AI service should
 honour the flag as well.
 
@@ -185,7 +185,7 @@ optional field `local_only=true`.
 {"question": "How much was the water invoice in March?"}
 ```
 
-DocWiki finds the pages most likely to hold the answer and has Claude answer
+DMS finds the pages most likely to hold the answer and has Claude answer
 from those alone. This can take up to a minute and costs API money.
 
 ```json
@@ -221,7 +221,7 @@ they are `local_only`. Questions are kept in the Ask page's history
 ```
 
 `kind` is `tag` or `correspondent`. Claude writes a summary page from the
-documents that carry it and DocWiki returns it; nothing is stored here. Save
+documents that carry it and DMS returns it; nothing is stored here. Save
 it in the wiki as a draft for a person to check. This can take a minute or
 two and costs API money on every call.
 
@@ -255,8 +255,8 @@ key, spend cap reached, or the Claude API could not be reached.
 
 `tls.root_sha256` is the fingerprint of the root certificate served at
 `/ca.crt`, in the form `openssl x509 -fingerprint -sha256` prints. A client
-can compare it with the root it trusts to notice that DocWiki was rebuilt.
+can compare it with the root it trusts to notice that DMS was rebuilt.
 `tls.names` are the names and addresses the certificate covers.
 `tls.leaf_expires` is when the certificate in use ends (UTC); it is renewed
-long before that, and `null` means DocWiki could not see its own
+long before that, and `null` means DMS could not see its own
 certificate.

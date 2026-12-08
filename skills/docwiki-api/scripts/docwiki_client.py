@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""A small client for the DocWiki API (/api/v1). Standard library only.
+"""A small client for the DMS API (/api/v1). Standard library only.
 
     from docwiki_client import DocWiki
     dw = DocWiki()                      # DOCWIKI_URL, DOCWIKI_TOKEN and DOCWIKI_CA from the environment
     dw = DocWiki("https://dms.lan", token, ca="/etc/mywiki/docwiki-root.crt")
 
-DocWiki is served over HTTPS with a certificate from its own certificate
+DMS is served over HTTPS with a certificate from its own certificate
 authority. Get its root once from http://<docwiki-name>/ca.crt, compare the
-SHA-256 fingerprint with the one on DocWiki's console, and point DOCWIKI_CA
+SHA-256 fingerprint with the one on DMS's console, and point DOCWIKI_CA
 at the file. It is trusted in addition to the system's certificates. There is
 no way to switch certificate checking off.
 
@@ -30,24 +30,24 @@ from pathlib import Path
 from typing import Iterator
 
 
-CERTIFICATE_HELP = "certificate not trusted: install DocWiki's root from /ca.crt and check its fingerprint"
+CERTIFICATE_HELP = "certificate not trusted: install DMS's root from /ca.crt and check its fingerprint"
 
 
 class DocWikiError(Exception):
     """The API refused a request, or could not be reached. `status` is the
     HTTP status (0 when there was no answer at all). Three kinds to tell
-    apart: `certificate_problem` (DocWiki answered, but its certificate is
+    apart: `certificate_problem` (DMS answered, but its certificate is
     not trusted here), status 401 (bad token), and plain unreachable."""
 
     def __init__(self, status: int, detail: str, certificate_problem: bool = False, setup_problem: bool = False):
         if setup_problem:           # wrong address or settings: nothing was sent
-            message = f"DocWiki client not set up: {detail}"
+            message = f"DMS client not set up: {detail}"
         elif certificate_problem:
-            message = f"DocWiki {CERTIFICATE_HELP} ({detail})"
+            message = f"DMS {CERTIFICATE_HELP} ({detail})"
         elif status:
-            message = f"DocWiki answered {status}: {detail}"
+            message = f"DMS answered {status}: {detail}"
         else:
-            message = f"DocWiki unreachable: {detail}"
+            message = f"DMS unreachable: {detail}"
         super().__init__(message)
         self.status = status
         self.detail = detail
@@ -67,16 +67,16 @@ class DocWiki:
         url = url or os.environ.get("DOCWIKI_URL", "")
         self._token = token or os.environ.get("DOCWIKI_TOKEN", "")
         if not url or not self._token:
-            raise DocWikiError(0, "set DOCWIKI_URL and DOCWIKI_TOKEN (create a token on the DocWiki machine "
+            raise DocWikiError(0, "set DOCWIKI_URL and DOCWIKI_TOKEN (create a token on the DMS machine "
                                   "with: docwiki api-token create <name>)", setup_problem=True)
         if not url.lower().startswith("https://"):
             raise DocWikiError(0, f"DOCWIKI_URL must start with https:// (got {url.split('://')[0]}://...). "
-                                  "DocWiki no longer answers on http://...:8080; use https://<its name>",
+                                  "DMS no longer answers on http://...:8080; use https://<its name>",
                                setup_problem=True)
         self.base = url.rstrip("/")
         self.api = self.base + "/api/v1"
         self.timeout = timeout
-        # The system's certificates plus DocWiki's own root. Verification and
+        # The system's certificates plus DMS's own root. Verification and
         # the hostname check are always on.
         self._tls = ssl.create_default_context()
         ca = ca or os.environ.get("DOCWIKI_CA", "")
@@ -95,7 +95,7 @@ class DocWiki:
     def _request(self, method: str, path: str, *, params: dict | None = None, body: dict | None = None,
                  data: bytes | None = None, content_type: str | None = None, timeout: float | None = None):
         if path.startswith("http"):
-            # A full link is only followed back to DocWiki itself: the token goes nowhere else.
+            # A full link is only followed back to DMS itself: the token goes nowhere else.
             if not (path == self.base or path.startswith(self.base + "/")):
                 raise DocWikiError(0, f"refusing to send the token to another address: {path}", setup_problem=True)
             url = path
@@ -231,7 +231,7 @@ class DocWiki:
 
     def summary(self, kind: str, value: str) -> dict:
         """A Markdown summary page for a tag or a correspondent. Nothing is stored
-        in DocWiki: save it yourself, as a draft for a person to check."""
+        in DMS: save it yourself, as a draft for a person to check."""
         return self._json("POST", "/summaries", body={"kind": kind, "value": value}, timeout=max(self.timeout, 300))
 
 

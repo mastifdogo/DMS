@@ -1,5 +1,5 @@
 {% extends "base.html" %}
-{% block title %}Status · DocWiki{% endblock %}
+{% block title %}Status · DMS{% endblock %}
 {% block content %}
 <h1>Status</h1>
 <div class="grid">
@@ -42,7 +42,7 @@
     <h2>HTTPS</h2>
     <dl>
       <dt>Names</dt><dd>{% for name in tls.names %}<code>{{ name }}</code>{{ ", " if not loop.last }}{% else %}none{% endfor %}</dd>
-      <dt>Root certificate</dt><dd><a href="/ca.crt">ca.crt</a> (install it on each device that opens DocWiki)</dd>
+      <dt>Root certificate</dt><dd><a href="/ca.crt">ca.crt</a> (install it on each device that opens DMS)</dd>
       <dt>Root SHA-256</dt><dd><code class="fingerprint">{{ tls.root_sha256 or "not found" }}</code></dd>
       <dt>Certificate</dt><dd>{% if tls.leaf_expires %}valid until {{ tls.leaf_expires[:16]|replace("T", " ") }} UTC, renewed automatically{% else %}<span class="badge danger">not seen</span>{% endif %}</dd>
     </dl>
@@ -77,7 +77,7 @@
   {% endfor %}</tbody>
 </table></div>
 {% else %}
-<p class="small muted">None. Other programs, such as the wiki, read DocWiki through its API at <code>/api/v1</code> and need a token: <code>docwiki api-token create wiki</code>.</p>
+<p class="small muted">None. Other programs, such as the wiki, read DMS through its API at <code>/api/v1</code> and need a token: <code>docwiki api-token create wiki</code>.</p>
 {% endif %}
 
 {% if spend_rows %}

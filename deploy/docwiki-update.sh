@@ -1,5 +1,5 @@
 #!/bin/sh
-# Root updater: installs DocWiki's newest GitHub release. Adapted from the
+# Root updater: installs DMS's newest GitHub release. Adapted from the
 # proxmox-lxc-template skill (assets/update.sh). Installed as
 # /usr/local/sbin/docwiki-update and started by docwiki-update.service, which
 # docwiki-update.timer starts every night and docwiki-update.path starts as soon

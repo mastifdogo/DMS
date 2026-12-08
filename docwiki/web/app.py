@@ -116,7 +116,7 @@ def check_api_request(request: Request) -> Response | None:
 def create_app() -> FastAPI:
     settings = get_settings()
     db.migrate(settings.db_path)
-    app = FastAPI(title="DocWiki", docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="DMS", docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
     app.mount(api.PREFIX, api.create_api())
 

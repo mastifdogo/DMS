@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds the DocWiki Proxmox LXC template: a Debian rootfs (.tar.zst) with the
+# Builds the DMS Proxmox LXC template: a Debian rootfs (.tar.zst) with the
 # OCR tools and the app pre-installed.
 #
 # Run as root on Debian or Ubuntu (a Proxmox host works too):
@@ -170,7 +170,7 @@ rm -rf "\$root/opt/$APP-release"
 
 cat >"\$root/etc/motd" <<'MOTD'
 
-  DocWiki: first-boot setup has not finished yet.
+  DMS: first-boot setup has not finished yet.
   Check:  systemctl status docwiki-firstboot
           journalctl -u docwiki-firstboot
 

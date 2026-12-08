@@ -1,5 +1,5 @@
 """A summary page for a tag or a correspondent, written by Claude in Markdown
-from the documents that carry it. DocWiki does not keep the page: it is
+from the documents that carry it. DMS does not keep the page: it is
 returned to whoever asked (the wiki, through the API) to check and save."""
 
 from __future__ import annotations

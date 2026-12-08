@@ -1,5 +1,5 @@
 """The JSON API, for other programs on the owner's network (the wiki runs in a
-container of its own and reads DocWiki through this). Mounted at /api/v1.
+container of its own and reads DMS through this). Mounted at /api/v1.
 Every request needs `Authorization: Bearer <token>`; the check is in the main
 app's guard, which also refuses changes made with a read-only token."""
 
@@ -60,7 +60,7 @@ class TlsStatus(BaseModel):
                                                 "colon-separated hex as `openssl x509 -fingerprint -sha256` prints it")
     names: list[str] = Field(description="Hostnames and addresses the certificate covers")
     leaf_expires: str | None = Field(description="When the certificate in use ends (UTC, ISO 8601); it is renewed "
-                                                 "long before. null: DocWiki could not see its own certificate")
+                                                 "long before. null: DMS could not see its own certificate")
 
 
 class Status(BaseModel):
@@ -129,11 +129,11 @@ def full(conn: sqlite3.Connection, doc: sqlite3.Row) -> dict:
 
 
 def create_api() -> FastAPI:
-    api = FastAPI(title="DocWiki API", version=API_VERSION, docs_url=None, redoc_url=None,
+    api = FastAPI(title="DMS API", version=API_VERSION, docs_url=None, redoc_url=None,
                   # Mounted under PREFIX; the address is spelled out here instead.
                   root_path_in_servers=False,
                   servers=[{"url": "https://{host}" + PREFIX,
-                            "description": "HTTPS only, with a certificate from DocWiki's own certificate "
+                            "description": "HTTPS only, with a certificate from DMS's own certificate "
                                            "authority: trust the root from http://{host}/ca.crt first",
                             "variables": {"host": {"default": "dms.lan",
                                                    "description": "A name in tls.names of GET /status"}}}],

@@ -294,9 +294,9 @@ def write_motd(settings, data_state: str = "") -> None:
              if password_file.exists() else "admin / the password you chose   (lost: docwiki create-admin)")
     also = ", ".join(names[1:])
     motd = f"""
-  DocWiki
+  DMS
   Web:       https://{first}/{f"   (also: {also})" if also else ""}
-  Root cert: http://{first}/ca.crt   install it once on every device that opens DocWiki,
+  Root cert: http://{first}/ca.crt   install it once on every device that opens DMS,
              after comparing its SHA-256 fingerprint with this one:
              {fingerprint}
   Login:     {login}
@@ -315,14 +315,14 @@ def write_motd(settings, data_state: str = "") -> None:
     # Above the console's login prompt. agetty replaces \4 with the IPv4 address.
     Path("/etc/issue").write_text(
         "Debian GNU/Linux \\n \\l\n\n"
-        f"  DocWiki: https://{first}/   or   https://\\4/\n"
+        f"  DMS: https://{first}/   or   https://\\4/\n"
         f"  Root certificate: http://\\4/ca.crt\n"
         f"  SHA-256 {fingerprint}\n\n")
 
 
 TS_NET_NOTE = """
 Note: a full Tailscale name (*.ts.net) is the one kind of name Caddy does not
-sign with DocWiki's own certificate authority. For these, Caddy asks the
+sign with DMS's own certificate authority. For these, Caddy asks the
 Tailscale service in this container for Tailscale's (publicly trusted)
 certificate. That works only if:
   - Tailscale runs in this container (see docs/install-proxmox.md),
@@ -332,7 +332,7 @@ certificate. That works only if:
 Otherwise connections to this name fail with a TLS error. Without any of
 that, use the machine's short Tailscale name (MagicDNS, e.g. "dms") or its
 100.x address instead: add those with `docwiki tls add-name`, and they get
-a certificate from DocWiki's own authority like every other name."""
+a certificate from DMS's own authority like every other name."""
 
 
 def cmd_tls(args) -> int:
@@ -417,14 +417,14 @@ def cmd_upgrade_tls(args) -> int:
         print(f"https is set up: https://{names[0]}/  root SHA-256 {fingerprint}")
         return 0
     print(f"""
-DocWiki is now served over HTTPS only.
+DMS is now served over HTTPS only.
 
   Web and API:   {"  ".join(f"https://{name}/" for name in names)}
   Old address:   http://...:{settings.port} no longer answers from the network.
   Root cert:     http://{names[0]}/ca.crt
   Root SHA-256:  {fingerprint}
 
-Every device and every program that uses DocWiki must trust this root once:
+Every device and every program that uses DMS must trust this root once:
   browsers and phones   docs/https.md
   the wiki, API clients change http://...:{settings.port} to https://{names[0]} and give them the
                         root (DOCWIKI_CA=/path/to/ca.crt); compare the fingerprint first.
@@ -677,7 +677,7 @@ def cmd_selftest(args) -> int:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(prog="docwiki", description="DocWiki: document wiki with OCR")
+    parser = argparse.ArgumentParser(prog="docwiki", description="DMS: document wiki with OCR")
     parser.add_argument("--version", action="version", version=__version__)
     sub = parser.add_subparsers(dest="command", required=True)
 

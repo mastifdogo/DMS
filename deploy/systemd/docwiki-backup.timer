@@ -1,6 +1,6 @@
 # /etc/systemd/system/docwiki-backup.timer
 [Unit]
-Description=Nightly DocWiki database backup
+Description=Nightly DMS database backup
 
 [Timer]
 OnCalendar=*-*-* 02:30:00

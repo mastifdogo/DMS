@@ -1,5 +1,5 @@
 #!/bin/sh
-# Installs DocWiki on Debian 13 from an unpacked release (this script's parent
+# Installs DMS on Debian 13 from an unpacked release (this script's parent
 # folder). The LXC template build runs this inside the image; run it yourself
 # for a manual install or to upgrade an existing one:
 #
@@ -60,7 +60,7 @@ if ! getent group "$APP" >/dev/null; then
 fi
 if ! getent passwd "$APP" >/dev/null; then
 	useradd --system --uid "$APP_UID" --gid "$APP" --home-dir "$STATE_DIR" --no-create-home \
-		--shell /usr/sbin/nologin --comment "DocWiki" "$APP"
+		--shell /usr/sbin/nologin --comment "DMS" "$APP"
 fi
 [ "$(id -u "$APP")" = "$APP_UID" ] || log "WARNING: user $APP has UID $(id -u "$APP"), not $APP_UID; the documented chown 100990 on the Proxmox host will not match"
 

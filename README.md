@@ -1,4 +1,4 @@
-# DocWiki
+# DMS
 
 A self-hosted document archive that turns scans (PDFs, photos, images) into
 searchable, catalogued documents, and serves them to a separate wiki through
@@ -12,7 +12,7 @@ certificate once on each device ([docs/https.md](docs/https.md)).
 
 - Install on Proxmox: [docs/install-proxmox.md](docs/install-proxmox.md)
 - Trusting the certificate, names, rebuilds: [docs/https.md](docs/https.md)
-- Updates (DocWiki installs new releases from GitHub itself), backups, restore:
+- Updates (DMS installs new releases from GitHub itself), backups, restore:
   [docs/operations.md](docs/operations.md)
 - The API, for the wiki and other programs: [docs/api.md](docs/api.md)
 
@@ -45,7 +45,7 @@ when asked, into the fixed
 release, so its download link never changes.
 
 The pages use the shared look of the proxmox-lxc-template skill
-(`docwiki/web/static/app.css`, `shell.js`, `theme.js`); DocWiki's own pieces
+(`docwiki/web/static/app.css`, `shell.js`, `theme.js`); DMS's own pieces
 are in `docwiki.css` and use only that stylesheet's colour variables.
 
 The wiki itself is a separate program in a container of its own. It reads and
@@ -132,7 +132,7 @@ documents wait; once a key is set they are picked up on their own.
   Questions and answers are kept in a history; reloading an answer does not
   ask again.
 - **Summaries.** Through the API, Claude writes a Markdown summary page for
-  one tag or one correspondent, citing each document. DocWiki does not keep
+  one tag or one correspondent, citing each document. DMS does not keep
   it: the wiki saves it as a draft. Every document's own summary and details
   are included; full text as far as it fits.
 - **`local_only`** documents are left out of questions and summaries, and
