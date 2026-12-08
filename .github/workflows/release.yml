@@ -1,15 +1,28 @@
-# Tests, builds the app tarball and the Proxmox LXC template, and publishes
-# them as a GitHub Release.
+# Tests, builds the app tarball and publishes it as a GitHub Release; rebuilds
+# the Proxmox LXC template when needed. The release process of the
+# proxmox-lxc-template skill (references/releasing.md), the same for every
+# container application.
 #
-# Run it by pushing a version tag (git tag v0.2.0 && git push origin v0.2.0),
-# or from the Actions tab: Release → Run workflow → enter a tag (it is created
-# on the selected branch's latest commit). Tag only a commit whose CI is green.
+# Run it from the Actions tab (Release → Run workflow → a tag such as v0.2.1;
+# the tag is created on the selected branch's latest commit), through the API
+#   gh api -X POST repos/mastifdogo/DMS/actions/workflows/release.yml/dispatches \
+#     -f ref=main -f 'inputs[tag]=v0.2.1'
+# or by pushing a tag. Release only a commit whose CI is green.
 #
 # Release assets:
-#   docwiki-<tag>-linux-amd64.tar.gz         the app and its deploy scripts
-#   debian-13-docwiki_<tag>_amd64.tar.zst    Proxmox CT template
-#   openapi.json                             the API's description
+#   docwiki-<tag>-linux-amd64.tar.gz   the app and its deploy scripts (what the updater installs)
+#   openapi.json                       the API's description
 #   SHA256SUMS
+#
+# The CT template is NOT rebuilt for every release. It lives in one fixed
+# release, `lxc-template`, under a name that never changes
+# (debian-13-docwiki_amd64.tar.zst), so its download link never changes
+# either, and a container made from it installs the latest release on first
+# boot through the updater. It is rebuilt automatically when a release raises
+# the middle (or first) number, e.g. v0.2.3 -> v0.3.0, and not for fixes or
+# pre-releases. Tick "Rebuild the LXC template" for any other release that
+# changes the image itself (the build script, deploy/packages.txt, first boot,
+# the systemd units, the Debian release).
 name: Release
 
 on:
@@ -18,9 +31,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag to create, e.g. v0.2.0 (a tag with a suffix, such as v0.2.0-rc.1, is published as a pre-release)'
+        description: 'Release tag to create, e.g. v0.2.1 (a tag with a suffix, such as v0.3.0-rc.1, is published as a pre-release)'
         required: true
         type: string
+      template:
+        description: 'Rebuild the LXC template even if this release does not raise the middle number (it is rebuilt automatically when it does)'
+        required: false
+        default: false
+        type: boolean
 
 permissions:
   contents: write # create the release and upload assets
@@ -34,8 +52,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
+      APP: docwiki
       VERSION: ${{ inputs.tag || github.ref_name }}
       SUITE: trixie # the Debian release the template is built on
+      TEMPLATE_TAG: lxc-template
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -49,7 +69,39 @@ jobs:
             exit 1
           fi
 
+      - name: Find the release before this one
+        # The newest earlier vX.Y.Z tag (pre-releases don't count), or nothing.
+        run: |
+          set -euo pipefail
+          prev=$(git ls-remote --tags --refs origin 'v*' | sed 's|.*refs/tags/||' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | grep -vxF "$VERSION" | sort -V | tail -n 1 || true)
+          echo "Release before this one: ${prev:-none}"
+          echo "PREV=$prev" >> "$GITHUB_ENV"
+
+      - name: Decide whether to rebuild the LXC template
+        id: template
+        # When asked, or when this release raises the middle (or first) number
+        # over the release before it. Pre-releases only when asked.
+        env:
+          ASKED: ${{ inputs.template && 'true' || 'false' }}
+        run: |
+          set -euo pipefail
+          build=$ASKED
+          if [ "$build" != true ] && [[ "$VERSION" != *-* ]]; then
+            if [ -z "$PREV" ]; then
+              build=true
+            else
+              minor() { echo "$1" | sed -E 's/^v([0-9]+)\.([0-9]+)\..*/\1 \2/'; }
+              read -r nmaj nmin < <(minor "$VERSION")
+              read -r pmaj pmin < <(minor "$PREV")
+              if (( nmaj > pmaj || (nmaj == pmaj && nmin > pmin) )); then build=true; fi
+            fi
+          fi
+          echo "Rebuild the LXC template: $build"
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+
       - name: Install image build tools
+        if: steps.template.outputs.build == 'true'
         timeout-minutes: 10
         run: |
           set -euo pipefail
@@ -83,19 +135,27 @@ jobs:
         run: make release VERSION="$VERSION"
 
       - name: Build the LXC template
+        if: steps.template.outputs.build == 'true'
         run: |
+          set -euo pipefail
+          mkdir -p dist/template
           sudo deploy/lxc-template/build-lxc-template.sh \
-            --suite "$SUITE" --version "$VERSION" \
-            --release "dist/docwiki-$VERSION-linux-amd64.tar.gz"
+            --suite "$SUITE" --version "$VERSION" --out dist/template \
+            --release "dist/$APP-$VERSION-linux-amd64.tar.gz"
           sudo chown -R "$(id -u):$(id -g)" dist
-
-      - name: Check the template
-        # Catches an image nobody could log in to, or one with shared secrets
-        # or a built-in certificate authority, before it is published.
-        run: make check VERSION="$VERSION"
-
-      - name: First boot in a chroot of the template
-        run: sudo deploy/lxc-template/test-firstboot.sh "dist/debian-13-docwiki_${VERSION}_amd64.tar.zst"
+          built="dist/template/debian-13-${APP}_${VERSION}_amd64.tar.zst"
+          # Catches an image nobody could log in to, or one with shared secrets
+          # or a built-in certificate authority, before it is published.
+          python3 deploy/lxc-template/check-template.py "$built" \
+            --require usr/local/bin/docwiki --require opt/docwiki/venv/bin/uvicorn --require usr/bin/tesseract \
+            --require usr/bin/ocrmypdf --require usr/bin/pdftoppm --require usr/local/sbin/docwiki-update
+          # First boot in a chroot of it: certificate authority, Caddy, a document.
+          sudo deploy/lxc-template/test-firstboot.sh "$built"
+          # The same file name every time, so its download URL never changes.
+          stable="debian-13-${APP}_amd64.tar.zst"
+          mv "$built" "dist/template/$stable"
+          (cd dist/template && sha256sum -- "$stable" > SHA256SUMS && cat SHA256SUMS)
+          echo "TEMPLATE_FILE=$stable" >> "$GITHUB_ENV"
 
       - name: The API description
         run: |
@@ -103,60 +163,40 @@ jobs:
           python -c 'import json; d = json.load(open("dist/openapi.json")); print("API", d["info"]["version"], d["servers"][0]["url"])'
 
       - name: Checksums
-        run: cd dist && sha256sum "docwiki-$VERSION-linux-amd64.tar.gz" "debian-13-docwiki_${VERSION}_amd64.tar.zst" openapi.json > SHA256SUMS && cat SHA256SUMS
+        working-directory: dist
+        run: |
+          sha256sum -- "$APP-$VERSION-linux-amd64.tar.gz" openapi.json > SHA256SUMS
+          cat SHA256SUMS
 
       - name: Release notes
         run: |
+          tpl="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/tag/$TEMPLATE_TAG"
           base="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$VERSION"
           docs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/$VERSION/docs"
-          tpl="debian-13-docwiki_${VERSION}_amd64.tar.zst"
-          sum=$(awk -v f="$tpl" '$2 == f { print $1 }' dist/SHA256SUMS)
           api=$(python -c 'import json; print(json.load(open("dist/openapi.json"))["info"]["version"])')
-          cat > notes.md <<EOF
-          ## DocWiki updates itself from GitHub
+          cat > notes.md <<NOTES
+          ## Updating
 
-          From this release on a container installs new releases itself: **Status → Updates → Check for updates now**, or \`docwiki update\` on the console. Automatic daily updates are off until you turn them on there. An update checks the download against \`SHA256SUMS\`, backs up the database to the NAS first, and goes back to the old version if the new one does not start. It needs \`github.com\` to be reachable from the container. A new container asks for the newest release once, at first boot.
+          A container on 0.2.1 or newer installs this release itself: **Updates → Check now**, or \`docwiki update\` on its console. Automatic nightly updates are off until you turn them on there. An update checks the download against \`SHA256SUMS\`, backs up the database to the NAS first, and goes back to the old version if the new one does not start. See [operations.md]($docs/operations.md#updates).
 
-          **A container on 0.2.0 or older has no updater yet: upgrade it by hand once (below).** After that, no more.
-
-          The API is unchanged (API $api). DocWiki is HTTPS only since 0.2.0: clients use \`https://<name>\` and trust the container's own root certificate, see [api.md]($docs/api.md) and [https.md]($docs/https.md).
-
-          ## New install: Proxmox LXC template
-
-          On the Proxmox host (as root):
+          **A container on 0.2.0 or older has no updater: upgrade it by hand once.** In the container, as root (take a Proxmox snapshot first):
 
           \`\`\`sh
-          wget -P /var/lib/vz/template/cache $base/$tpl
-          echo "$sum  /var/lib/vz/template/cache/$tpl" | sha256sum -c
+          cd /root && wget $base/$APP-$VERSION-linux-amd64.tar.gz
+          tar -xzf $APP-$VERSION-linux-amd64.tar.gz
+          INSTALL_PACKAGES=1 sh $APP-$VERSION/deploy/install.sh
           \`\`\`
 
-          Then create the container (unprivileged, **nesting on**), with \`<ctid>\` a free number, and give it the NAS folder **before** the first start:
+          Coming from 0.1 (plain HTTP), this also sets up HTTPS and prints the new address and the root certificate's fingerprint; clients must then use \`https://<name>\` and trust that root ([api.md]($docs/api.md), [https.md]($docs/https.md)).
 
-          \`\`\`sh
-          pct create <ctid> local:vztmpl/$tpl --hostname dms --unprivileged 1 --features nesting=1 --cores 2 --memory 2048 --swap 512 --rootfs local-lvm:16 --net0 name=eth0,bridge=vmbr0,ip=dhcp --password
-          pct set <ctid> -mp0 /mnt/pve/nas/docwiki,mp=/data
-          pct start <ctid>
-          pct exec <ctid> -- cat /etc/motd
-          \`\`\`
+          ## Proxmox LXC template
 
-          The last command shows the https address, the root certificate's fingerprint and where the first password is. Full steps, including the NAS mount on the host: [install-proxmox.md]($docs/install-proxmox.md).
-
-          ## Upgrading a container on 0.2.0 or older (once, by hand)
-
-          In the container, as root (take a Proxmox snapshot first):
-
-          \`\`\`sh
-          cd /root && wget $base/docwiki-$VERSION-linux-amd64.tar.gz
-          tar -xzf docwiki-$VERSION-linux-amd64.tar.gz
-          INSTALL_PACKAGES=1 sh docwiki-$VERSION/deploy/install.sh
-          \`\`\`
-
-          Coming from 0.1, this installs Caddy, creates the certificate authority, moves the app behind it and prints the new address and fingerprint. See [operations.md]($docs/operations.md).
+          The container template is not rebuilt for every release: download it from [the LXC template release]($tpl). A container made from it installs this release (or whatever is newest) on its first boot. Full steps: [install-proxmox.md]($docs/install-proxmox.md).
 
           ## Files
 
-          \`SHA256SUMS\` lists the checksums of the template, the app tarball and \`openapi.json\`.
-          EOF
+          \`$APP-$VERSION-linux-amd64.tar.gz\` is the application, \`openapi.json\` describes the API (version $api), \`SHA256SUMS\` lists their checksums.
+          NOTES
           sed -i 's/^          //' notes.md
           cat notes.md
 
@@ -164,7 +204,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          assets=("dist/docwiki-$VERSION-linux-amd64.tar.gz" "dist/debian-13-docwiki_${VERSION}_amd64.tar.zst" dist/openapi.json dist/SHA256SUMS)
+          assets=(dist/"$APP-$VERSION"-linux-amd64.tar.gz dist/openapi.json dist/SHA256SUMS)
           if gh release view "$VERSION" >/dev/null 2>&1; then
             # A re-run: replace the assets, keep the release.
             gh release upload "$VERSION" "${assets[@]}" --clobber
@@ -174,4 +214,49 @@ jobs:
             [[ "$VERSION" == *-* ]] && prerelease=(--prerelease)
             gh release create "$VERSION" "${assets[@]}" \
               --title "DocWiki $VERSION" --notes-file notes.md --target "$GITHUB_SHA" "${prerelease[@]}"
+          fi
+
+      - name: Publish the LXC template
+        # Into the fixed `lxc-template` release, which must never become the
+        # "latest" release: the updater installs whatever that one is.
+        if: steps.template.outputs.build == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/releases/download/$TEMPLATE_TAG/$TEMPLATE_FILE"
+          docs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/docs"
+          sum=$(awk '{ print $1 }' dist/template/SHA256SUMS)
+          cat > template-notes.md <<NOTES
+          ## Proxmox LXC template (Debian 13)
+
+          This file keeps the same name and URL from one release to the next. It was last built with DocWiki $VERSION on $(date -u +%Y-%m-%d); a container made from it installs the latest release on its first boot (watch it on the **Updates** page).
+
+          On the Proxmox host (as root):
+
+          \`\`\`sh
+          wget -O /var/lib/vz/template/cache/$TEMPLATE_FILE $url
+          echo "$sum  /var/lib/vz/template/cache/$TEMPLATE_FILE" | sha256sum -c
+          \`\`\`
+
+          Or **local → CT Templates → Download from URL** with \`$url\`, hash algorithm **SHA-256** and checksum \`$sum\`.
+
+          Then create the container (unprivileged, **nesting on**), with \`<ctid>\` a free number, and give it the NAS folder **before** the first start:
+
+          \`\`\`sh
+          pct create <ctid> local:vztmpl/$TEMPLATE_FILE --hostname dms --unprivileged 1 --features nesting=1 --cores 2 --memory 2048 --swap 512 --rootfs local-lvm:16 --net0 name=eth0,bridge=vmbr0,ip=dhcp --password
+          pct set <ctid> -mp0 /mnt/pve/nas/docwiki,mp=/data
+          pct start <ctid>
+          pct exec <ctid> -- cat /etc/motd
+          \`\`\`
+
+          The last command shows the https address, the root certificate's fingerprint and where the first password is; the first sign-in asks you to choose your own. Each container creates its own certificate authority at first boot; the template contains none. Full steps, including the NAS mount on the host: [install-proxmox.md]($docs/install-proxmox.md).
+          NOTES
+          sed -i 's/^          //' template-notes.md
+          assets=(dist/template/"$TEMPLATE_FILE" dist/template/SHA256SUMS)
+          if gh release view "$TEMPLATE_TAG" >/dev/null 2>&1; then
+            gh release upload "$TEMPLATE_TAG" "${assets[@]}" --clobber
+            gh release edit "$TEMPLATE_TAG" --notes-file template-notes.md --latest=false
+          else
+            gh release create "$TEMPLATE_TAG" "${assets[@]}" --latest=false \
+              --title "DocWiki LXC template" --notes-file template-notes.md --target "$GITHUB_SHA"
           fi

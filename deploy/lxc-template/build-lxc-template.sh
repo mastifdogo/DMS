@@ -201,7 +201,7 @@ in_root sh -c 'grep -q "^AmbientCapabilities=.*CAP_NET_BIND_SERVICE" /usr/lib/sy
 
 # No secrets, nothing that must be unique per container, and no caches.
 for f in etc/$APP/$APP.env etc/$APP/provisioned var/lib/$APP/$APP.db root/$APP-admin-password root/$APP-api-token \\
-	var/lib/$APP/update-config/run-now var/lib/$APP/update-config/auto var/lib/$APP/update-status/status.json \\
+	var/lib/$APP/update-config/run-now var/lib/$APP/update-config/auto var/lib/$APP/update-status/status.json var/lib/$APP/update-status/.fresh \\
 	etc/caddy/docwiki/Caddyfile etc/caddy/docwiki/root.crt; do
 	[ ! -e "\$root/\$f" ] || { echo "the image must not contain /\$f" >&2; exit 1; }
 done

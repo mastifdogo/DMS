@@ -7,9 +7,9 @@
   <label>Correspondent <input name="correspondent" value="{{ doc.correspondent }}"></label>
   <label>Tags (comma separated) <input name="tags" value="{{ tags|join(', ') }}"></label>
   <label>Summary <textarea name="summary" rows="3">{{ doc.summary }}</textarea></label>
-  <div class="actions">
+  <div class="toolbar">
     <button class="primary">Save</button>
-    {% if saved %}<span class="saved" role="status">Saved</span>{% endif %}
+    {% if saved %}<span class="badge ok" role="status">Saved</span>{% endif %}
   </div>
-  {% if doc.local_only %}<p class="note warn">Tagged <code>local_only</code>: this document is never sent to the Claude API.</p>{% endif %}
+  {% if doc.local_only %}<div class="notice warn">Tagged <code>local_only</code>: this document is never sent to the Claude API.</div>{% endif %}
 </form>

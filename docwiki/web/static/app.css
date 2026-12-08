@@ -1,0 +1,628 @@
+/* The look of Ledger (mastifdogo/Bookeeping), for every application packaged
+   as a Proxmox container, so they all feel like one family. Plain CSS, no
+   build step: serve it as /app.css and link it from every page. Colours and
+   sizes are variables: use them, never literal colours, and dark mode follows
+   the system by itself. See references/ui-style.md. */
+
+:root {
+	--bg: #f6f7f9;
+	--surface: #ffffff;
+	--text: #1d232b;
+	--muted: #5d6875;
+	--border: #dde1e6;
+	--accent: #1f6feb;
+	--accent-text: #ffffff;
+	--ok: #1a7f37;
+	--ok-bg: #e6f4ea;
+	--warn: #9a6700;
+	--warn-bg: #fff4d6;
+	--danger: #cf222e;
+	--danger-bg: #ffebe9;
+	--row-hover: #f0f3f7;
+	--radius: 6px;
+	/* Windows: the sidebar and the page are rounded panels with a small gap
+	   around them; the page colour shows only in the gaps. */
+	--win-gap: 0.5rem;
+	--win-radius: 10px;
+	--win-bg: var(--surface);
+	color-scheme: light;
+}
+
+/* Dark mode is the visitor's choice (theme.js): System (the default, no
+   attribute: follows the device), Light (data-theme="light") or Dark
+   (data-theme="dark") on <html>. The two dark blocks hold the same values:
+   change both. An app that wants no dark mode deletes both and theme.js. */
+@media (prefers-color-scheme: dark) {
+	:root:not([data-theme='light']) {
+		--bg: #0f1216;
+		--surface: #171b21;
+		--text: #e3e7ec;
+		--muted: #97a1ad;
+		--border: #2c333c;
+		--accent: #4c8dff;
+		--accent-text: #0b0e12;
+		--ok: #4ac26b;
+		--ok-bg: #13291b;
+		--warn: #d4a72c;
+		--warn-bg: #2b2311;
+		--danger: #ff7b72;
+		--danger-bg: #3a1618;
+		--row-hover: #1d232b;
+		color-scheme: dark;
+	}
+}
+:root[data-theme='dark'] {
+	--bg: #0f1216;
+	--surface: #171b21;
+	--text: #e3e7ec;
+	--muted: #97a1ad;
+	--border: #2c333c;
+	--accent: #4c8dff;
+	--accent-text: #0b0e12;
+	--ok: #4ac26b;
+	--ok-bg: #13291b;
+	--warn: #d4a72c;
+	--warn-bg: #2b2311;
+	--danger: #ff7b72;
+	--danger-bg: #3a1618;
+	--row-hover: #1d232b;
+	color-scheme: dark;
+}
+
+* {
+	box-sizing: border-box;
+}
+
+body {
+	margin: 0;
+	background: var(--bg);
+	color: var(--text);
+	font: 15px/1.45 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+}
+
+a {
+	color: var(--accent);
+	text-decoration: none;
+}
+a:hover {
+	text-decoration: underline;
+}
+a.quiet {
+	color: inherit;
+}
+tr.clickable {
+	cursor: pointer;
+}
+
+h1 {
+	font-size: 1.5rem;
+	margin: 0 0 1rem;
+}
+h2 {
+	font-size: 1.15rem;
+	margin: 1.5rem 0 0.75rem;
+}
+
+main {
+	max-width: 1200px;
+	margin: 0 auto;
+	padding: 1.25rem 1rem 3rem;
+}
+
+.card {
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	padding: 1rem;
+	margin-bottom: 1rem;
+}
+
+.toolbar {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.75rem;
+	align-items: end;
+	margin-bottom: 1rem;
+}
+.toolbar .spacer {
+	flex: 1;
+}
+
+.grid {
+	display: grid;
+	gap: 1rem;
+	grid-template-columns: repeat(auto-fit, minmax(260px, 1fr));
+}
+
+/* Forms: a label wraps its field, its words above it. */
+label {
+	display: flex;
+	flex-direction: column;
+	gap: 0.25rem;
+	font-size: 0.85rem;
+	color: var(--muted);
+}
+label.inline {
+	flex-direction: row;
+	align-items: center;
+	gap: 0.4rem;
+}
+input,
+select,
+textarea,
+button {
+	font: inherit;
+	color: inherit;
+}
+input,
+select,
+textarea {
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+	padding: 0.4rem 0.55rem;
+	min-width: 0;
+}
+input:focus,
+select:focus,
+textarea:focus,
+button:focus-visible {
+	outline: 2px solid var(--accent);
+	outline-offset: 1px;
+}
+input[aria-invalid='true'],
+select[aria-invalid='true'] {
+	border-color: var(--danger);
+	background: var(--danger-bg);
+}
+input.amount {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+}
+
+button,
+.button {
+	display: inline-flex;
+	align-items: center;
+	gap: 0.35rem;
+	border: 1px solid var(--border);
+	background: var(--surface);
+	border-radius: var(--radius);
+	padding: 0.4rem 0.8rem;
+	cursor: pointer;
+	white-space: nowrap;
+	color: var(--text);
+}
+button:hover:not(:disabled),
+.button:hover {
+	background: var(--row-hover);
+	text-decoration: none;
+}
+button.primary,
+.button.primary {
+	background: var(--accent);
+	border-color: var(--accent);
+	color: var(--accent-text);
+	font-weight: 600;
+}
+button.primary:hover:not(:disabled),
+.button.primary:hover {
+	filter: brightness(1.08);
+	background: var(--accent);
+}
+button.danger {
+	color: var(--danger);
+	border-color: var(--danger);
+}
+button.link {
+	border: none;
+	background: none;
+	padding: 0.2rem 0.4rem;
+	color: var(--accent);
+}
+button:disabled {
+	opacity: 0.55;
+	cursor: not-allowed;
+}
+
+/* Tables */
+.table-wrap {
+	overflow-x: auto;
+	background: var(--surface);
+	border: 1px solid var(--border);
+	border-radius: var(--radius);
+}
+table {
+	width: 100%;
+	border-collapse: collapse;
+}
+th,
+td {
+	padding: 0.5rem 0.7rem;
+	text-align: left;
+	border-bottom: 1px solid var(--border);
+	vertical-align: top;
+}
+th {
+	font-size: 0.8rem;
+	text-transform: uppercase;
+	letter-spacing: 0.03em;
+	color: var(--muted);
+	font-weight: 600;
+	background: var(--bg);
+}
+tbody tr:hover {
+	background: var(--row-hover);
+}
+tbody tr:last-child td {
+	border-bottom: none;
+}
+tfoot td {
+	font-weight: 600;
+	border-top: 2px solid var(--border);
+	border-bottom: none;
+}
+.num {
+	text-align: right;
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+.neg {
+	color: var(--danger);
+}
+.muted {
+	color: var(--muted);
+}
+.small {
+	font-size: 0.85rem;
+}
+.mono {
+	font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.empty {
+	padding: 2rem;
+	text-align: center;
+	color: var(--muted);
+}
+
+/* Badges and notices */
+.badge {
+	display: inline-block;
+	font-size: 0.75rem;
+	padding: 0.05rem 0.45rem;
+	border-radius: 999px;
+	border: 1px solid var(--border);
+	color: var(--muted);
+	white-space: nowrap;
+}
+.badge.ok {
+	color: var(--ok);
+	background: var(--ok-bg);
+	border-color: transparent;
+}
+.badge.warn {
+	color: var(--warn);
+	background: var(--warn-bg);
+	border-color: transparent;
+}
+.badge.danger {
+	color: var(--danger);
+	background: var(--danger-bg);
+	border-color: transparent;
+}
+.notice {
+	border-radius: var(--radius);
+	padding: 0.75rem 1rem;
+	margin-bottom: 1rem;
+	border: 1px solid transparent;
+}
+.notice.ok {
+	background: var(--ok-bg);
+	color: var(--ok);
+}
+.notice.error {
+	background: var(--danger-bg);
+	color: var(--danger);
+}
+.notice.warn {
+	background: var(--warn-bg);
+	color: var(--text);
+	border-color: var(--warn);
+}
+.notice ul {
+	margin: 0.4rem 0 0;
+	padding-left: 1.2rem;
+}
+
+/* A choice of a few, side by side (radio buttons in labels; the chosen label has class "on"). */
+.segmented {
+	display: inline-flex;
+	flex-wrap: wrap;
+	border: 1px solid var(--border);
+	border-radius: 8px;
+	overflow: hidden;
+}
+.segmented label {
+	display: flex;
+	flex-direction: row;
+	align-items: center;
+	padding: 0.35rem 0.8rem;
+	cursor: pointer;
+	color: var(--text);
+	border-right: 1px solid var(--border);
+}
+.segmented label:last-child {
+	border-right: none;
+}
+.segmented label.on {
+	background: var(--accent);
+	color: var(--accent-text);
+}
+.segmented input {
+	position: absolute;
+	opacity: 0;
+	pointer-events: none;
+}
+.segmented label:has(input:focus-visible) {
+	outline: 2px solid var(--accent);
+	outline-offset: -2px;
+}
+
+.sr-only {
+	position: absolute;
+	width: 1px;
+	height: 1px;
+	overflow: hidden;
+	clip: rect(0 0 0 0);
+	white-space: nowrap;
+}
+
+/* ---- The frame: a sidebar and the page, both rounded windows filling the screen. ----
+   <div class="shell"> <aside class="sidebar"><nav>…</nav></aside> <div class="window"><main>…</main></div> </div>
+   Add class "collapsed" to .shell for icons only (names show as title tooltips). */
+.shell {
+	display: grid;
+	grid-template-columns: 13rem minmax(0, 1fr);
+	grid-template-rows: minmax(0, 1fr);
+	gap: var(--win-gap);
+	padding: var(--win-gap);
+	height: 100vh;
+	height: 100dvh;
+	transition: grid-template-columns 0.15s ease;
+}
+.shell.collapsed {
+	grid-template-columns: 3.75rem minmax(0, 1fr);
+}
+.sidebar,
+.window {
+	background: var(--win-bg);
+	border: 1px solid var(--border);
+	border-radius: var(--win-radius);
+	min-width: 0;
+}
+.sidebar {
+	overflow: hidden;
+}
+/* A long page scrolls inside its window, so the sidebar always stays in view. */
+.window {
+	overflow: auto;
+}
+.window main {
+	margin: 0;
+	max-width: none;
+	width: 100%;
+}
+.sidebar nav {
+	display: flex;
+	flex-direction: column;
+	gap: 0.5rem;
+	height: 100%;
+	padding: 0.75rem 0.5rem;
+	overflow-y: auto;
+	overflow-x: hidden;
+}
+.sidebar .top {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	gap: 0.25rem;
+	padding-bottom: 0.5rem;
+}
+.sidebar .links {
+	display: flex;
+	flex-direction: column;
+	flex: 1;
+	gap: 0.5rem;
+}
+.sidebar ul {
+	list-style: none;
+	margin: 0;
+	padding: 0;
+	display: flex;
+	flex-direction: column;
+	gap: 0.15rem;
+}
+/* Settings, Updates and Log out sit at the sidebar's foot. */
+.sidebar ul.bottom {
+	margin-top: auto;
+	border-top: 1px solid var(--border);
+	padding-top: 0.5rem;
+}
+.sidebar nav a,
+.sidebar nav button.link {
+	display: flex;
+	align-items: center;
+	gap: 0.7rem;
+	width: 100%;
+	text-align: left;
+	color: var(--muted);
+	padding: 0.45rem 0.6rem;
+	border-radius: var(--radius);
+	border-left: 3px solid transparent;
+	white-space: nowrap;
+}
+.sidebar nav a:hover,
+.sidebar nav button.link:hover {
+	color: var(--text);
+	background: var(--row-hover);
+	text-decoration: none;
+}
+.sidebar nav a[aria-current='page'] {
+	color: var(--text);
+	font-weight: 600;
+	background: var(--row-hover);
+	border-left-color: var(--accent);
+}
+.sidebar nav a.brand {
+	color: var(--text);
+	font-weight: 700;
+	font-size: 1.1rem;
+	border-left: none;
+	width: auto;
+}
+.sidebar nav a.brand:hover {
+	background: none;
+}
+.brand-short {
+	display: none;
+}
+/* Icons: 20px line drawings in the text's colour. */
+.sidebar svg,
+svg.icon {
+	flex: none;
+	width: 20px;
+	height: 20px;
+	fill: none;
+	stroke: currentColor;
+	stroke-width: 1.8;
+	stroke-linecap: round;
+	stroke-linejoin: round;
+}
+.icon-button {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0.35rem;
+	border: none;
+	background: none;
+	color: var(--muted);
+	border-radius: var(--radius);
+	cursor: pointer;
+}
+.icon-button:hover {
+	color: var(--text);
+	background: var(--row-hover);
+}
+.menu-toggle {
+	display: none;
+}
+.collapsed .label,
+.collapsed .brand-full {
+	display: none;
+}
+.collapsed .brand-short {
+	display: inline;
+}
+.collapsed .sidebar .top {
+	flex-direction: column;
+}
+.collapsed .sidebar nav a,
+.collapsed .sidebar nav button.link {
+	justify-content: center;
+	padding-left: 0.4rem;
+	padding-right: 0.4rem;
+}
+.collapsed .collapse-toggle svg {
+	transform: rotate(180deg);
+}
+
+/* A page with no sidebar (sign in, choose your password): one small window, centred. */
+.single {
+	min-height: 100vh;
+	min-height: 100dvh;
+	display: grid;
+	place-items: center;
+	padding: 1rem;
+}
+.single .card {
+	width: min(24rem, 100%);
+	padding: 1.5rem;
+	border-radius: var(--win-radius);
+}
+.single form {
+	display: flex;
+	flex-direction: column;
+	gap: 0.9rem;
+}
+.single form button {
+	justify-content: center;
+}
+
+/* Phones: a top bar with a menu button; the collapse setting doesn't apply. */
+@media (max-width: 760px) {
+	.shell,
+	.shell.collapsed {
+		grid-template-columns: minmax(0, 1fr);
+		grid-template-rows: auto minmax(0, 1fr);
+		transition: none;
+	}
+	.sidebar {
+		position: relative;
+		z-index: 10;
+		overflow: visible;
+	}
+	.sidebar nav {
+		height: auto;
+		padding: 0.5rem 0.75rem;
+	}
+	.sidebar .top,
+	.collapsed .sidebar .top {
+		flex-direction: row;
+		padding-bottom: 0;
+	}
+	.collapse-toggle {
+		display: none;
+	}
+	.menu-toggle {
+		display: inline-flex;
+	}
+	.sidebar .links {
+		display: none;
+	}
+	.menu-open .sidebar .links {
+		display: flex;
+		padding-top: 0.5rem;
+	}
+	.collapsed .label,
+	.collapsed .brand-full {
+		display: inline;
+	}
+	.collapsed .brand-short {
+		display: none;
+	}
+	.collapsed .sidebar nav a,
+	.collapsed .sidebar nav button.link {
+		justify-content: flex-start;
+		padding: 0.45rem 0.6rem;
+	}
+}
+
+@media print {
+	.sidebar,
+	.toolbar {
+		display: none !important;
+	}
+	.shell {
+		display: block;
+		height: auto;
+		padding: 0;
+	}
+	.window {
+		border: none;
+		overflow: visible;
+	}
+	body {
+		background: #fff;
+		color: #000;
+	}
+}

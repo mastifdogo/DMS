@@ -68,6 +68,11 @@ due=no
 if [ "$auto" = yes ] && { [ ! -e "$stamp" ] || [ -n "$(find "$stamp" -mmin +1200 2>/dev/null)" ]; }; then due=yes; fi
 if [ "$manual" = no ] && [ "$due" = no ]; then exit 0; fi
 [ "$due" = yes ] && touch "$stamp"
+# First boot leaves this (root-owned) mark: the database is minutes old and
+# there is nothing to back up, so a new container can install the newest
+# release before its NAS folder is mounted. It counts once.
+fresh=no
+if [ -e "$STATUS_DIR/.fresh" ]; then rm -f "$STATUS_DIR/.fresh"; fresh=yes; fi
 
 CURRENT=$(cat "$LIB/VERSION" 2>/dev/null || echo unknown)
 LATEST=""
@@ -111,7 +116,7 @@ dir="$work/$APP-$LATEST"
 for f in deploy/install.sh deploy/packages.txt docwiki/cli.py requirements.lock; do [ -e "$dir/$f" ] || fail "the release is missing $f"; done
 
 # --- 3. Back up, keep a copy, install, restart ----------------------------------
-if [ -n "$BACKUP_UNIT" ]; then
+if [ -n "$BACKUP_UNIT" ] && [ "$fresh" = no ]; then
 	status running "Backing up before installing $LATEST…"
 	systemctl start "$BACKUP_UNIT" || fail "the database backup to /data/backups failed (is the NAS folder mounted and writable? docwiki doctor), so nothing was installed"
 fi

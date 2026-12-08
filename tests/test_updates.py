@@ -33,39 +33,40 @@ def write_status(env, **values):
 
 def test_without_an_updater_the_page_says_so_and_nothing_is_written(env, client):
     assert not updates.available(env)
-    page = client.get("/status")
+    page = client.get("/updates")
     assert "No updater is installed" in page.text
-    assert "Check for updates now" not in page.text
-    assert client.post("/status/update-check", follow_redirects=False).status_code == 303
-    assert client.post("/status/update-auto", data={"auto": "on"}, follow_redirects=False).status_code == 303
+    assert "Check now" not in page.text
+    assert client.post("/updates/check", follow_redirects=False).status_code == 303
+    assert client.post("/updates/auto", data={"auto": "on"}, follow_redirects=False).status_code == 303
     assert not updates.config_dir(env).exists()
 
 
 def test_check_now_writes_only_an_empty_request_file(updater, client):
-    assert client.post("/status/update-check", follow_redirects=False).status_code == 303
+    assert client.post("/updates/check", follow_redirects=False).status_code == 303
     files = list(updates.config_dir(updater).iterdir())
     assert [f.name for f in files] == ["run-now"]
     assert files[0].read_bytes() == b""
-    assert "asked, waiting for the updater" in client.get("/status").text
+    assert "Asked the updater to check GitHub" in client.get("/updates").text
 
 
 def test_automatic_switch_writes_the_word_on_or_removes_the_file(updater, client):
     auto = updates.config_dir(updater) / "auto"
-    client.post("/status/update-auto", data={"auto": "on"})
+    client.post("/updates/auto", data={"auto": "on"})
     assert auto.read_text() == "on"
-    assert "Turn automatic updates off" in client.get("/status").text
-    client.post("/status/update-auto", data={"auto": "off"})
+    assert 'name="auto" value="on" checked' in client.get("/updates").text
+    client.post("/updates/auto", data={"auto": "off"})
     assert not auto.exists()
     # Anything but "on" is off: the form cannot put another word in the file.
-    client.post("/status/update-auto", data={"auto": "v9.9.9; reboot"})
+    client.post("/updates/auto", data={"auto": "v9.9.9; reboot"})
     assert not auto.exists()
-    assert "Turn automatic updates on" in client.get("/status").text
+    assert 'name="auto" value="on" checked' not in client.get("/updates").text
 
 
 def test_status_page_shows_what_the_updater_reported(updater, client):
-    assert "never" in client.get("/status").text
+    assert "never" in client.get("/updates").text
     write_status(updater, state="error", message="Update failed: checksum mismatch for <b>x</b>")
-    page = client.get("/status").text
+    page = client.get("/updates").text
+    assert 'class="notice error"' in page
     assert "Update failed: checksum mismatch for &lt;b&gt;x&lt;/b&gt;" in page
     assert "2026-12-08 03:00 UTC" in page
 
@@ -110,3 +111,13 @@ def test_cli_update_auto_and_missing_updater(env, capsys):
     assert updates.auto_on(env)
     assert cli.main(["update", "--auto", "off"]) == 0
     assert not updates.auto_on(env)
+
+
+def test_settings_page_and_sidebar_foot(env, client):
+    page = client.get("/settings")
+    assert page.status_code == 200
+    for value in ("system", "light", "dark"):
+        assert f'name="theme" value="{value}"' in page.text
+    foot = page.text[page.text.index('<ul class="bottom">'):]
+    assert foot.index("Settings") < foot.index("Updates") < foot.index("Theme")
+    assert 'href="/settings" title="Settings" aria-current="page"' in page.text

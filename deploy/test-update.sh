@@ -156,6 +156,20 @@ grep -q "restart" "$s/systemctl.log" && fail "restarted although the backup fail
 rm -f "$s/backup-fails"
 ok "backup fails: nothing installed, request not left behind"
 
+# 6b. First boot's mark: installs without a backup, once.
+reset
+touch "$s/backup-fails" "$s/status/.fresh" "$s/config/run-now"
+run
+[ "$code" = 0 ] && [ "$(cat "$s/lib/VERSION")" = "$new" ] || fail "a fresh container could not update without a backup"
+grep -q "docwiki-backup" "$s/systemctl.log" && fail "a fresh container's update ran the backup"
+[ ! -e "$s/status/.fresh" ] || fail "the fresh mark was not removed"
+reset
+touch "$s/config/run-now"
+run
+[ "$code" != 0 ] && [ "$(cat "$s/lib/marker")" = old ] || fail "the fresh mark counted twice"
+rm -f "$s/backup-fails"
+ok "first boot's mark: one update without a backup, then backups again"
+
 # 7. The installer fails: the old version is put back.
 reset
 touch "$s/install-fails" "$s/config/run-now"

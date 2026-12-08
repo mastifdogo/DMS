@@ -5,17 +5,17 @@
 <div class="doc-head">
   <h1>{{ doc.title }}</h1>
   {% if doc.status in ("pending", "processing") or doc.enrich_status == "queued" %}{% include "_doc_status.html" %}
-  {% elif doc.status == "error" %}<span class="badge error">error</span>{% endif %}
+  {% elif doc.status == "error" %}<span class="badge danger">error</span>{% endif %}
 </div>
 {% if doc.needs_review %}
-<div class="note warn review">
+<div class="notice warn review-note">
   <div><strong>Needs review.</strong>
     <ul class="reasons">{% for reason in review_reasons %}<li>{{ reason }}</li>{% endfor %}</ul></div>
   <form method="post" action="/documents/{{ doc.id }}/reviewed"><button>Mark as reviewed</button></form>
 </div>
 {% endif %}
-{% if doc.status == "error" %}<p class="note bad">Processing failed: {{ doc.error }}</p>
-{% elif doc.error %}<p class="note warn">{{ doc.error }}</p>{% endif %}
+{% if doc.status == "error" %}<div class="notice error" role="alert">Processing failed: {{ doc.error }}</div>
+{% elif doc.error %}<div class="notice warn">{{ doc.error }}</div>{% endif %}
 
 <div class="doc">
   <section class="viewer" aria-label="Scan">
@@ -32,7 +32,7 @@
     {% else %}
       <p class="empty">No preview until the document has been processed.</p>
     {% endif %}
-    <p class="files">
+    <p class="small muted">
       <a href="/documents/{{ doc.id }}/original">Original ({{ doc.original_name }}, {{ doc.size_bytes|bytes }})</a>
       {% if doc.archive_path %}· <a href="/documents/{{ doc.id }}/archive">Searchable PDF</a>{% endif %}
     </p>
@@ -47,7 +47,7 @@
     {% if entities or suggested_links or doc.enrich_note %}
     <details>
       <summary>Found in this document</summary>
-      {% if doc.enrich_note %}<p class="hint">{{ doc.enrich_note }}</p>{% endif %}
+      {% if doc.enrich_note %}<p class="small muted">{{ doc.enrich_note }}</p>{% endif %}
       <dl class="entities">
         {% for kind, label in [("person", "People"), ("organization", "Organisations"), ("place", "Places"), ("amount", "Amounts"), ("reference_number", "Reference numbers")] %}
           {% set values = entities|selectattr("type", "equalto", kind)|map(attribute="value")|list %}
@@ -71,16 +71,16 @@
         <header>
           {% if doc.archive_path %}<a href="#scan-{{ page.page_no }}" data-page="{{ page.page_no }}">Page {{ page.page_no }}</a>
           {% else %}Page {{ page.page_no }}{% endif %}
-          {% if page.handwritten %}<span class="badge low" title="A guess, from how badly OCR coped with the page">may be handwritten</span>{% endif %}
-          {% if page.corrected_text %}<span class="badge done" title="{{ page.corrected_model }}, prompt {{ page.corrected_prompt }}">read by Claude</span>{% endif %}
+          {% if page.handwritten %}<span class="badge warn" title="A guess, from how badly OCR coped with the page">may be handwritten</span>{% endif %}
+          {% if page.corrected_text %}<span class="badge ok" title="{{ page.corrected_model }}, prompt {{ page.corrected_prompt }}">read by Claude</span>{% endif %}
           {% if page.source == "text_layer" %}<span class="badge">text layer</span>
           {% elif page.confidence is none %}<span class="badge">no text found</span>
-          {% else %}<span class="badge {{ 'low' if page.confidence < threshold else 'done' }}"
+          {% else %}<span class="badge {{ 'warn' if page.confidence < threshold else 'ok' }}"
                          title="Mean Tesseract word confidence">confidence {{ page.confidence|round|int }}</span>{% endif %}
         </header>
         <pre class="raw">{{ page.raw_text or "(empty)" }}</pre>
         <pre class="corrected">{{ page.corrected_text or page.raw_text or "(empty)" }}</pre>
-        {% if has_corrected and not page.corrected_text %}<p class="hint corrected">No correction for this page: this is the raw text.</p>{% endif %}
+        {% if has_corrected and not page.corrected_text %}<p class="small muted corrected">No correction for this page: this is the raw text.</p>{% endif %}
       </article>
       {% else %}
       <p class="empty">{% if doc.status in ("pending", "processing") %}Waiting for OCR…{% else %}No text.{% endif %}</p>
@@ -90,7 +90,7 @@
     {% if doc.status == "done" and not doc.local_only %}
     <form method="post" action="/documents/{{ doc.id }}/claude" class="reprocess">
       <button {% if not claude.usable or doc.enrich_status == "queued" %}disabled{% endif %}>Send to Claude{{ " again" if doc.enriched_at else "" }}</button>
-      <p class="hint">
+      <p class="small muted">
         {% if doc.enrich_status == "waiting_key" %}Waiting for an API key.
         {% elif doc.enrich_status == "paused_cap" %}Waiting: this month's spend cap is reached.
         {% elif doc.enrich_status in ("batch_wait", "batch_transcribe", "batch_enrich") %}In a batch import; results arrive within a day.
@@ -102,8 +102,8 @@
 
     <form method="post" action="/documents/{{ doc.id }}/reprocess" class="reprocess">
       <button {% if doc.status in ("pending", "processing") or not nas.ok %}disabled{% endif %}>Reprocess</button>
-      <label class="check"><input type="checkbox" name="force_ocr" value="1"> Ignore the PDF's own text and OCR every page</label>
-      <p class="hint">Runs extraction again and replaces the raw text. SHA-256 <code>{{ doc.sha256[:16] }}…</code>, added {{ doc.created_at[:10] }} by {{ doc.source }}.</p>
+      <label class="inline"><input type="checkbox" name="force_ocr" value="1"> Ignore the PDF's own text and OCR every page</label>
+      <p class="small muted">Runs extraction again and replaces the raw text. SHA-256 <code>{{ doc.sha256[:16] }}…</code>, added {{ doc.created_at[:10] }} by {{ doc.source }}.</p>
     </form>
   </section>
 </div>

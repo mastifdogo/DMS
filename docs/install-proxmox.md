@@ -66,16 +66,23 @@ NAS, that is NFSv4 name mapping: set the same `Domain = …` in
 
 ## 4. Download the template
 
-**host**. Take the two exact lines from the release's notes
-(<https://github.com/mastifdogo/DMS/releases>); they look like:
+**host**. The template always has the same name and address; it is not
+rebuilt for every release, because a new container installs the newest
+DocWiki release itself at first boot.
 
 ```bash
-wget -P /var/lib/vz/template/cache https://github.com/mastifdogo/DMS/releases/download/<tag>/debian-13-docwiki_<tag>_amd64.tar.zst
+wget -O /var/lib/vz/template/cache/debian-13-docwiki_amd64.tar.zst https://github.com/mastifdogo/DMS/releases/download/lxc-template/debian-13-docwiki_amd64.tar.zst
 ```
 
+Check it against the checksum on
+<https://github.com/mastifdogo/DMS/releases/tag/lxc-template>:
+
 ```bash
-echo "<sha256>  /var/lib/vz/template/cache/debian-13-docwiki_<tag>_amd64.tar.zst" | sha256sum -c
+sha256sum /var/lib/vz/template/cache/debian-13-docwiki_amd64.tar.zst
 ```
+
+Or in the Proxmox GUI: local → CT Templates → **Download from URL**, with
+that address and the SHA-256 checksum from the same page.
 
 ## 5. Create the container
 
@@ -84,7 +91,7 @@ it), 2 cores, 2 GB RAM, 16 GB disk. The hostname becomes part of the HTTPS
 certificate: with `--hostname dms` the address will be `https://dms.lan/`.
 
 ```bash
-pct create <ctid> local:vztmpl/debian-13-docwiki_<tag>_amd64.tar.zst --hostname dms --unprivileged 1 --features nesting=1 --cores 2 --memory 2048 --swap 512 --rootfs local-lvm:16 --net0 name=eth0,bridge=vmbr0,ip=dhcp --password
+pct create <ctid> local:vztmpl/debian-13-docwiki_amd64.tar.zst --hostname dms --unprivileged 1 --features nesting=1 --cores 2 --memory 2048 --swap 512 --rootfs local-lvm:16 --net0 name=eth0,bridge=vmbr0,ip=dhcp --password
 ```
 
 The password asked for is root's, for the console. The template has none.
@@ -128,7 +135,7 @@ where the first password is (`/root/docwiki-admin-password`).
 
 At first boot the container also asks GitHub for the newest DocWiki release
 and installs it if the template is older, so DocWiki may restart once in the
-first minutes. Later updates: Status → Updates, see
+first minutes. Later updates: the Updates page, see
 [operations.md](operations.md#updates).
 
 ## 8. Trust the certificate, then log in
@@ -137,7 +144,7 @@ On your computer: download `http://dms.lan/ca.crt`, compare its fingerprint
 with the one from step 7, install it. The steps for each system are in
 [https.md](https.md). Then open `https://dms.lan/`: it must load without a
 warning. Log in as `admin` with the password from the file; you are asked to
-choose your own at once. Afterwards, **container**:
+choose your own at once (4 characters or more). Afterwards, **container**:
 
 ```bash
 rm /root/docwiki-admin-password

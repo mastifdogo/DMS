@@ -16,7 +16,7 @@ journalctl -u docwiki-web -u docwiki-worker -u caddy -f
 
 DocWiki installs new releases from GitHub itself (since 0.2.1).
 
-- **In the browser:** Status → Updates → **Check for updates now**. If there
+- **In the browser:** Updates (at the foot of the sidebar) → **Check now**. If there
   is a newer release it is installed at once; the page stops answering for
   about a minute while DocWiki restarts.
 - **On the console:** `docwiki update` does the same and prints the result.
@@ -31,7 +31,7 @@ What an update does, in order: finds the newest published release of
 against the release's `SHA256SUMS`; backs up the database to `/data/backups`;
 keeps a copy of the installed version; runs the release's installer; restarts
 DocWiki; and checks that it answers. If the installer fails or DocWiki does
-not answer within a minute, the copy is put back and the Status page says so.
+not answer within a minute, the copy is put back and the Updates page says so.
 
 Things to know:
 
@@ -39,7 +39,8 @@ Things to know:
   when a release changes its Python or Debian packages).
 - **No backup, no update.** If the NAS folder is not mounted or not writable
   the update stops before changing anything. `docwiki doctor` says what is
-  wrong.
+  wrong. The one exception is the update a new container asks for at first
+  boot, when the database is minutes old and there is nothing to back up.
 - Going back restores the program, not the database. A release that changes
   the database layout says so in its notes; for those, take a Proxmox
   snapshot first, which is the only complete way back. The backup the update

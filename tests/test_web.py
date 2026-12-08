@@ -59,7 +59,7 @@ def test_document_page_shows_text_and_flags_low_confidence(env, conn, client):
     page = client.get(f"/documents/{doc_id}")
     assert page.status_code == 200
     assert "Annual boiler inspection passed" in page.text
-    assert 'class="badge low"' in page.text and "confidence 55" in page.text
+    assert 'class="badge warn"' in page.text and "confidence 55" in page.text
     assert client.get("/documents/9999").status_code == 404
 
 
@@ -153,8 +153,8 @@ def test_login_is_required_and_first_login_forces_a_new_password(auth_client):
     assert client.get("/", follow_redirects=False).headers["location"] == "/change-password"
     assert client.get("/upload", follow_redirects=False).headers["location"] == "/change-password"
 
-    short = client.post("/change-password", data={"current": "generated-password", "new": "short", "confirm": "short"})
-    assert short.status_code == 400
+    short = client.post("/change-password", data={"current": "generated-password", "new": "abc", "confirm": "abc"})
+    assert short.status_code == 400 and "at least 4 characters" in short.text
     changed = client.post("/change-password", data={
         "current": "generated-password", "new": "a much better one", "confirm": "a much better one"},
         follow_redirects=False)

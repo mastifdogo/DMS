@@ -83,7 +83,7 @@ def pending(settings: Settings | None = None) -> bool:
 
 
 def view(settings: Settings | None = None) -> dict:
-    """Everything the Status page shows."""
+    """Everything the Updates page shows."""
     settings = settings or get_settings()
     return {
         "available": available(settings), "installed": installed_version(), "repository": repository(),

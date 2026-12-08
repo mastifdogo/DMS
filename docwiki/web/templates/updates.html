@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Updates · DocWiki{% endblock %}
+{% block main_class %}narrow{% endblock %}
+{% block content %}
+<h1>Updates</h1>
+{% if not updates.available %}
+<div class="notice plain">Version <span class="mono">{{ updates.installed }}</span>. No updater is installed on this machine.</div>
+{% else %}
+{% if updates.pending %}<div class="notice plain" role="status">Asked the updater to check GitHub. Reload this page in a moment.</div>
+{% elif updates.status %}<div class="notice {{ 'ok' if updates.status.state == 'ok' else 'error' if updates.status.state == 'error' else 'plain' }}" role="status">{{ updates.status.message }}</div>{% endif %}
+<div class="card">
+  <div class="toolbar">
+    <div>
+      <div class="small muted">Installed</div>
+      <div class="mono">{{ updates.installed }}</div>
+    </div>
+    <div>
+      <div class="small muted">Last checked</div>
+      <div>{% if updates.status and updates.status.finished_at %}{{ updates.status.finished_at[:16]|replace("T", " ") }} UTC{% elif updates.status %}now{% else %}never{% endif %}</div>
+    </div>
+    <span class="spacer"></span>
+    <form method="post" action="/updates/check"><button class="primary" type="submit" title="Look for a newer release now and install it">Check now</button></form>
+  </div>
+  <form method="post" action="/updates/auto">
+    <label class="inline"><input type="checkbox" name="auto" value="on" {% if updates.auto %}checked{% endif %} onchange="this.form.submit()"> Install new releases automatically, once a night</label>
+    <noscript><button type="submit">Save</button></noscript>
+  </form>
+</div>
+<p class="small muted">An update is checked against the release's checksums, backs up the database to the NAS first, restarts DocWiki
+  (about a minute) and goes back to the old version if the new one does not start.{% if updates.repository %} Releases come from
+  <span class="mono">github.com/{{ updates.repository }}</span>.{% endif %}</p>
+{% endif %}
+{% endblock %}

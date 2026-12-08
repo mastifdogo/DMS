@@ -10,7 +10,7 @@ import sqlite3
 
 from .db import now
 
-MIN_PASSWORD_LENGTH = 10
+MIN_PASSWORD_LENGTH = 4
 _N, _R, _P = 2**14, 8, 1
 
 

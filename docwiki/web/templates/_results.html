@@ -11,8 +11,8 @@
   {% for doc in results %}
   <li>
     <a class="title" href="/documents/{{ doc.id }}">{{ doc.title }}</a>
-    {% if doc.status != "done" %}<span class="badge {{ doc.status }}">{{ doc.status }}</span>{% endif %}
-    <div class="meta">
+    {% if doc.status != "done" %}<span class="badge {{ 'danger' if doc.status == 'error' else 'warn' }}">{{ doc.status }}</span>{% endif %}
+    <div class="small muted">
       {{ doc.document_date or doc.created_at[:10] }}
       {% if doc.correspondent %}· {{ doc.correspondent }}{% endif %}
       {% if doc.doc_type %}· {{ doc.doc_type }}{% endif %}

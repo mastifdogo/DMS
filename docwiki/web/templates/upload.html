@@ -7,20 +7,20 @@
 <ul class="upload-results">
   {% for name, state, detail in results %}
   <li>
-    {% if state == "ok" %}<span class="badge done">queued</span> <a href="/documents/{{ detail }}">{{ name }}</a>
-    {% elif state == "duplicate" %}<span class="badge pending">already here</span> {{ name }} is the same file as <a href="/documents/{{ detail }}">document {{ detail }}</a>; skipped.
-    {% else %}<span class="badge error">not saved</span> {{ name }} {{ detail }}{% endif %}
+    {% if state == "ok" %}<span class="badge ok">queued</span> <a href="/documents/{{ detail }}">{{ name }}</a>
+    {% elif state == "duplicate" %}<span class="badge warn">already here</span> {{ name }} is the same file as <a href="/documents/{{ detail }}">document {{ detail }}</a>; skipped.
+    {% else %}<span class="badge danger">not saved</span> {{ name }} {{ detail }}{% endif %}
   </li>
   {% endfor %}
 </ul>
 {% endif %}
-<form method="post" action="/upload" enctype="multipart/form-data" class="stack">
+<form method="post" action="/upload" enctype="multipart/form-data" class="stack card">
   <label>Files ({{ accepted|join(", ") }})
     <input type="file" name="files" multiple required accept="{{ accepted|join(',') }}"></label>
-  <label class="check"><input type="checkbox" name="local_only" value="1">
+  <label class="inline"><input type="checkbox" name="local_only" value="1">
     Local only: tag as <code>local_only</code>, never sent to the Claude API</label>
   <button class="primary" {% if not nas.ok %}disabled{% endif %}>Upload</button>
-  {% if not nas.ok %}<p class="note bad">Uploading is off while the NAS is unavailable.</p>{% endif %}
+  {% if not nas.ok %}<div class="notice error" role="alert">Uploading is off while the NAS is unavailable.</div>{% endif %}
 </form>
-<p class="hint">Files copied into the <code>consume</code> folder on the NAS are picked up on their own, once they have stopped changing. A subfolder named <code>local_only</code> tags what is put in it.</p>
+<p class="small muted">Files copied into the <code>consume</code> folder on the NAS are picked up on their own, once they have stopped changing. A subfolder named <code>local_only</code> tags what is put in it.</p>
 {% endblock %}

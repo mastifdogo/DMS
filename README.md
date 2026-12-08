@@ -33,6 +33,19 @@ make check VERSION=v0.2.0          # static checks on the image
 make test-template VERSION=v0.2.0  # first boot in a chroot of the image
 ```
 
+Releasing: push to `main`, wait for CI, then run the Release workflow with
+the tag (Actions → Release → Run workflow, or
+`gh api -X POST repos/mastifdogo/DMS/actions/workflows/release.yml/dispatches -f ref=main -f 'inputs[tag]=v0.2.1'`).
+It publishes the app tarball, which running containers install from their
+Updates page. The template is rebuilt only when the middle number goes up or
+when asked, into the fixed
+[`lxc-template`](https://github.com/mastifdogo/DMS/releases/tag/lxc-template)
+release, so its download link never changes.
+
+The pages use the shared look of the proxmox-lxc-template skill
+(`docwiki/web/static/app.css`, `shell.js`, `theme.js`); DocWiki's own pieces
+are in `docwiki.css` and use only that stylesheet's colour variables.
+
 The wiki itself is a separate program in a container of its own. It reads and
 changes documents, asks questions and requests summary pages through the API:
 see [docs/api.md](docs/api.md).

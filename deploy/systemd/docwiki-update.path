@@ -1,5 +1,5 @@
 # /etc/systemd/system/docwiki-update.path: starts the updater the moment the
-# app writes its request file ("Check for updates now", or first boot).
+# app writes its request file ("Check now" on the Updates page, or first boot).
 [Unit]
 Description=Run a docwiki update check when the app asks for one
 

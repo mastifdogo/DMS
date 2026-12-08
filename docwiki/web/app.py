@@ -37,7 +37,9 @@ _failed_logins: dict[str, list[float]] = {}
 
 
 def get_conn():
-    conn = db.connect()
+    # One connection per request, used by one thread at a time; but the server
+    # may open it in one worker thread and close it in another.
+    conn = db.connect(same_thread=False)
     try:
         yield conn
     finally:
@@ -200,7 +202,8 @@ def create_app() -> FastAPI:
 
     @app.get("/change-password")
     def change_password_page(request: Request):
-        return render(request, "change_password.html", error=None, forced=request.session.get("must_change"))
+        return render(request, "change_password.html", error=None, forced=request.session.get("must_change"),
+                      min_length=auth.MIN_PASSWORD_LENGTH)
 
     @app.post("/change-password")
     def change_password(request: Request, current: str = Form(""), new: str = Form(""), confirm: str = Form(""),
@@ -217,7 +220,7 @@ def create_app() -> FastAPI:
             error = "Choose a password different from the current one."
         if error:
             return render(request, "change_password.html", status_code=400, error=error,
-                          forced=request.session.get("must_change"))
+                          forced=request.session.get("must_change"), min_length=auth.MIN_PASSWORD_LENGTH)
         auth.set_password(conn, username, new, must_change=False)
         request.session["must_change"] = False
         request.session["flash"] = "Password changed."
@@ -391,21 +394,25 @@ def create_app() -> FastAPI:
 
     # ---- status ------------------------------------------------------------
 
-    @app.post("/status/update-check")
+    @app.get("/settings")
+    def settings_page(request: Request):
+        return render(request, "settings.html")
+
+    @app.get("/updates")
+    def updates_page(request: Request):
+        return render(request, "updates.html", updates=updates.view(get_settings()))
+
+    @app.post("/updates/check")
     def update_check(request: Request):
         if updates.available():
             updates.request_check()
-            request.session["flash"] = ("Asked the updater to check GitHub. If there is a newer release it is "
-                                        "installed now and DocWiki restarts; reload this page in a minute.")
-        return redirect(request, "/status")
+        return redirect(request, "/updates")
 
-    @app.post("/status/update-auto")
+    @app.post("/updates/auto")
     def update_auto(request: Request, auto: str = Form("")):
         if updates.available():
             updates.set_auto(auto == "on")
-            request.session["flash"] = ("Automatic updates are on: checked once a day." if auto == "on"
-                                        else "Automatic updates are off.")
-        return redirect(request, "/status")
+        return redirect(request, "/updates")
 
     @app.get("/status")
     def status_page(request: Request, conn=Depends(get_conn)):
@@ -430,7 +437,6 @@ def create_app() -> FastAPI:
             consume=conn.execute("SELECT * FROM consume_seen ORDER BY path LIMIT 100").fetchall(),
             languages=[(lang, lang in installed) for lang in settings.languages],
             api_key_set=bool(settings.anthropic_api_key),
-            updates=updates.view(settings),
             tls=tls.info(settings), tls_served=tls.served(settings) if settings.behind_caddy else None,
             spend_rows=conn.execute(
                 "SELECT purpose, model, COUNT(*) AS calls, SUM(input_tokens) AS input_tokens,"
