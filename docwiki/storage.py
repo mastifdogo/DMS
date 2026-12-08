@@ -8,6 +8,7 @@ nothing is ever written to the container's disk in its place."""
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import threading
 import time
@@ -61,7 +62,7 @@ def _probe(settings: Settings) -> DataStatus:
         status.exists = path.is_dir()
         if not status.exists:
             return status
-        status.mounted = os.path.ismount(path)
+        status.mounted = is_mount(path)
         if settings.require_mount and not status.mounted:
             # Never test-write to what would be the container's own disk.
             return status
@@ -83,6 +84,26 @@ def _probe(settings: Settings) -> DataStatus:
 _lock = threading.Lock()
 _inflight: threading.Thread | None = None
 _cache: tuple[float, DataStatus] | None = None
+
+
+
+def is_mount(path: Path) -> bool:
+    """Whether `path` is a mount point. The kernel's mount table is asked
+    first: os.path.ismount() compares device numbers, so it misses a bind
+    mount of a folder on the same disk (a local directory given to the
+    container with `pct set -mp0`), and the table never waits for a NAS."""
+    target = os.path.abspath(path)
+    try:
+        with open("/proc/self/mountinfo", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                fields = line.split(" ")
+                if len(fields) > 4:
+                    point = re.sub(r"\\([0-7]{3})", lambda m: chr(int(m.group(1), 8)), fields[4])
+                    if point == target:
+                        return True
+    except OSError:
+        pass
+    return os.path.ismount(path)
 
 
 def check_data(settings: Settings | None = None, timeout: float = 5.0, max_age: float = 0.0) -> DataStatus:

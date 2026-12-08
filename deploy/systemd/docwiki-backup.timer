@@ -1,0 +1,12 @@
+# /etc/systemd/system/docwiki-backup.timer
+[Unit]
+Description=Nightly DocWiki database backup
+
+[Timer]
+OnCalendar=*-*-* 02:30:00
+RandomizedDelaySec=15min
+# Run at the next start if the container was off at 02:30.
+Persistent=true
+
+[Install]
+WantedBy=timers.target

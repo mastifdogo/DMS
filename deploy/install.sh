@@ -1,0 +1,118 @@
+#!/bin/sh
+# Installs DocWiki on Debian 13 from an unpacked release (this script's parent
+# folder). The LXC template build runs this inside the image; run it yourself
+# for a manual install or to upgrade an existing one:
+#
+#   tar -xzf docwiki-<version>-linux-amd64.tar.gz && cd docwiki-<version>
+#   INSTALL_PACKAGES=1 sh deploy/install.sh      # first install: also apt-installs what is needed
+#   docwiki-firstboot                            # first install only: login, keys, database
+#   systemctl restart docwiki-web docwiki-worker
+#
+# It downloads the Python dependencies from PyPI, every one pinned by hash in
+# requirements.lock. It writes no secrets: those are made by docwiki-firstboot.
+set -eu
+
+APP=docwiki
+APP_UID=${APP_UID:-990} # fixed, so the host can chown the NAS folder to 100000 + this
+PREFIX=/opt/$APP
+STATE_DIR=/var/lib/$APP
+CONF_DIR=/etc/$APP
+DATA_DIR=/data
+
+log() { echo "$APP install: $*"; }
+die() { echo "$APP install: ERROR: $*" >&2; exit 1; }
+
+[ "$(id -u)" -eq 0 ] || die "run as root"
+src=$(cd "$(dirname "$0")/.." && pwd)
+for f in docwiki/cli.py prompts requirements.lock deploy/packages.txt deploy/docwiki-firstboot.sh; do
+	[ -e "$src/$f" ] || die "$src/$f is missing: run this from an unpacked release"
+done
+
+if [ "${INSTALL_PACKAGES:-0}" = 1 ]; then
+	log "installing Debian packages"
+	export DEBIAN_FRONTEND=noninteractive
+	apt-get update -q
+	# shellcheck disable=SC2046
+	apt-get install -y -q --no-install-recommends $(grep -v '^#' "$src/deploy/packages.txt")
+fi
+for tool in python3 tesseract ocrmypdf pdftoppm pdftotext gs sqlite3; do
+	command -v "$tool" >/dev/null || die "$tool is not installed (run with INSTALL_PACKAGES=1, or see deploy/packages.txt)"
+done
+python3 -c 'import ensurepip, venv' 2>/dev/null || die "python3-venv is not installed"
+
+# --- The service user: the same UID and GID everywhere --------------------------
+if ! getent group "$APP" >/dev/null; then
+	groupadd --system --gid "$APP_UID" "$APP"
+fi
+if ! getent passwd "$APP" >/dev/null; then
+	useradd --system --uid "$APP_UID" --gid "$APP" --home-dir "$STATE_DIR" --no-create-home \
+		--shell /usr/sbin/nologin --comment "DocWiki" "$APP"
+fi
+[ "$(id -u "$APP")" = "$APP_UID" ] || log "WARNING: user $APP has UID $(id -u "$APP"), not $APP_UID; the documented chown 100990 on the Proxmox host will not match"
+
+# --- Code, prompts and the pinned virtualenv -------------------------------------
+log "installing the application to $PREFIX"
+install -d -m 0755 "$PREFIX"
+rm -rf "$PREFIX/docwiki" "$PREFIX/prompts"
+cp -R "$src/docwiki" "$src/prompts" "$PREFIX/"
+install -m 0644 "$src/requirements.lock" "$PREFIX/requirements.lock"
+install -m 0644 "$src/deploy/docwiki.env.example" "$PREFIX/docwiki.env.example"
+find "$PREFIX/docwiki" -name __pycache__ -type d -prune -exec rm -rf {} +
+
+# Rebuilt only when the lock file changed, so an upgrade that only changes
+# code needs no network.
+lock_sum=$(sha256sum "$PREFIX/requirements.lock" | cut -d' ' -f1)
+if [ ! -x "$PREFIX/venv/bin/python" ] || [ "$(cat "$PREFIX/venv/.lock-sha256" 2>/dev/null)" != "$lock_sum" ]; then
+	log "building the virtualenv from requirements.lock (hash-checked downloads from PyPI)"
+	python3 -m venv --clear "$PREFIX/venv"
+	"$PREFIX/venv/bin/pip" install --quiet --no-cache-dir --disable-pip-version-check --no-input \
+		--require-hashes --only-binary=:all: -r "$PREFIX/requirements.lock"
+	# pip has done its job; the running app never needs it. (A later upgrade
+	# rebuilds the venv, pip included, when the lock file changes.)
+	"$PREFIX/venv/bin/python" -m pip uninstall --quiet --yes --disable-pip-version-check pip
+	echo "$lock_sum" >"$PREFIX/venv/.lock-sha256"
+fi
+# The app itself is not pip-installed: the venv just finds it in $PREFIX.
+site=$("$PREFIX/venv/bin/python" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
+echo "$PREFIX" >"$site/$APP.pth"
+# Byte-compile now: the service user cannot write next to the code.
+"$PREFIX/venv/bin/python" -m compileall -q "$PREFIX/docwiki"
+chown -R root:root "$PREFIX"
+
+cat >/usr/local/bin/$APP <<WRAPPER
+#!/bin/sh
+exec $PREFIX/venv/bin/python -m docwiki.cli "\$@"
+WRAPPER
+chmod 0755 /usr/local/bin/$APP
+
+# --- Folders ------------------------------------------------------------------------
+install -d -m 0750 -o root -g "$APP" "$CONF_DIR"
+install -d -m 0750 -o "$APP" -g "$APP" "$STATE_DIR" "$STATE_DIR/work"
+# Only the mount point. Owned by root and not writable by the service user,
+# so while the NAS folder is not mounted nothing can be written here.
+[ -d "$DATA_DIR" ] || install -d -m 0755 -o root -g root "$DATA_DIR"
+
+# --- First-boot setup and systemd units ---------------------------------------------
+install -m 0755 "$src/deploy/docwiki-firstboot.sh" /usr/local/sbin/docwiki-firstboot
+units="docwiki-firstboot.service docwiki-web.service docwiki-worker.service docwiki-backup.service docwiki-backup.timer"
+for unit in $units; do
+	install -m 0644 "$src/deploy/systemd/$unit" "/etc/systemd/system/$unit"
+done
+for unit in docwiki-web docwiki-worker; do
+	install -d "/etc/systemd/system/$unit.service.d"
+	install -m 0644 "$src/deploy/systemd/after-firstboot.conf" "/etc/systemd/system/$unit.service.d/firstboot.conf"
+done
+if command -v systemctl >/dev/null 2>&1; then
+	[ -d /run/systemd/system ] && systemctl daemon-reload
+	systemctl enable docwiki-firstboot.service docwiki-web.service docwiki-worker.service docwiki-backup.timer >/dev/null 2>&1 ||
+		log "WARNING: could not enable the systemd units"
+fi
+
+log "installed $("/usr/local/bin/$APP" --version)"
+if [ -d /run/systemd/system ]; then
+	if [ -f "$CONF_DIR/provisioned" ]; then
+		log "upgrade: now run  systemctl restart docwiki-web docwiki-worker"
+	else
+		log "new install: now run  docwiki-firstboot && systemctl restart docwiki-web docwiki-worker docwiki-backup.timer"
+	fi
+fi

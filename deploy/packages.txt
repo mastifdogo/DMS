@@ -1,0 +1,19 @@
+# Debian packages DocWiki needs. One list, read by deploy/install.sh (manual
+# install) and deploy/lxc-template/build-lxc-template.sh (the template).
+# No NFS client: the Proxmox host mounts the NAS, the container never does.
+
+# The app
+python3
+python3-venv
+sqlite3
+
+# OCR
+tesseract-ocr
+tesseract-ocr-eng
+tesseract-ocr-fra
+tesseract-ocr-osd
+ocrmypdf
+poppler-utils
+ghostscript
+unpaper
+pngquant

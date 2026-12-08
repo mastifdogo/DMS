@@ -6,12 +6,22 @@ an API. Tesseract does the OCR locally; the
 Claude API (optional) cleans up text, reads hard pages, fills in metadata and
 answers questions. It ships as a Proxmox LXC template.
 
-**Status: milestone 3 of 5.** Working now: ingest from a watched folder or by
+**Status: milestone 4 of 5.** Working now: ingest from a watched folder or by
 upload, text extraction (PDF text layer, otherwise OCRmyPDF/Tesseract),
 searchable PDF/A archive copies, full-text search, the Claude steps (reading
 low-confidence pages, catalogue details, review queue, spend cap, batch
-import), the Ask page, and a JSON API. Not yet built: the LXC template and
-the release workflow.
+import), the Ask page, a JSON API, and the Proxmox LXC template build
+(`deploy/`: installer, systemd units, first-boot setup, build and test
+scripts). Not yet built: the GitHub release workflow and the install guide.
+
+Build the template (as root, on Debian or Ubuntu with `mmdebstrap`, `zstd`
+and `debian-archive-keyring`):
+
+```sh
+make template VERSION=v0.1.0       # dist/debian-13-docwiki_v0.1.0_amd64.tar.zst
+make check VERSION=v0.1.0          # static checks on the image
+make test-template VERSION=v0.1.0  # first boot in a chroot of the image
+```
 
 The wiki itself is a separate program in a container of its own. It reads and
 changes documents, asks questions and requests summary pages through the API:

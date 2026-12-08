@@ -295,8 +295,8 @@ def cmd_doctor(args) -> int:
         if auth.user_count(conn) == 0 and settings.auth_enabled:
             report("warn", "login", "no login exists yet: run `docwiki create-admin`")
         conn.close()
-        if status.exists and status.mounted and os.stat(settings.db_path).st_dev == os.stat(data).st_dev:
-            report("FAIL", "database location", "the database is on the NAS mount; it must be on local disk")
+        if settings.db_path.resolve().is_relative_to(data.resolve()):
+            report("FAIL", "database location", f"the database is inside {data}; it must be on this machine's own disk, never on the NAS")
         free = shutil.disk_usage(settings.db_path.parent).free
         report("warn" if free < 512 * 1024**2 else "ok", f"free space on {settings.db_path.parent}",
                storage.human_bytes(free))
@@ -321,6 +321,57 @@ def cmd_doctor(args) -> int:
 
     print("\nall checks passed" if failures == 0 else f"\n{failures} check(s) failed")
     return 1 if failures else 0
+
+
+def cmd_selftest(args) -> int:
+    """Prove the installation can do its job: OCR a generated page in each
+    configured language and index it. Touches nothing outside a temp folder,
+    so it also runs in the image at build time, before any configuration."""
+    import tempfile
+
+    from PIL import Image, ImageDraw, ImageFont
+
+    from . import extract
+
+    settings = get_settings()
+    lines = ["Invoice number 48213 from Northwind Traders", "Facture payable avant le premier octobre"]
+    with tempfile.TemporaryDirectory(prefix="docwiki-selftest-") as tmp:
+        work = Path(tmp)
+        image = Image.new("RGB", (1700, 600), "white")
+        draw = ImageDraw.Draw(image)
+        font = ImageFont.load_default(size=56)
+        for index, line in enumerate(lines):
+            draw.text((80, 120 + index * 160), line, fill="black", font=font)
+        source = work / "selftest.png"
+        image.save(source, dpi=(300, 300))
+        try:
+            result = extract.extract(source, work, settings=settings)
+        except Exception as exc:  # any failure here means the image is unusable
+            print(f"selftest FAILED: OCR did not run: {exc}", file=sys.stderr)
+            return 1
+        text = " ".join(page.text for page in result.pages).lower()
+        missing = [word for word in ("invoice", "48213", "northwind", "facture", "octobre") if word not in text]
+        if missing:
+            print(f"selftest FAILED: OCR ran but did not read {missing}; got: {text[:200]!r}", file=sys.stderr)
+            return 1
+        if result.archive is None or not result.archive.exists():
+            print("selftest FAILED: no searchable PDF was produced", file=sys.stderr)
+            return 1
+        database = work / "selftest.db"
+        db.migrate(database)
+        conn = db.connect(database)
+        conn.execute("CREATE VIRTUAL TABLE selftest_fts USING fts5(body)")
+        conn.execute("INSERT INTO selftest_fts(body) VALUES (?)", (text,))
+        found = conn.execute("SELECT COUNT(*) FROM selftest_fts WHERE selftest_fts MATCH 'northwind'").fetchone()[0]
+        conn.close()
+        if found != 1:
+            print("selftest FAILED: SQLite full-text search (FTS5) is not working", file=sys.stderr)
+            return 1
+    import anthropic  # noqa: F401  the SDK must import, even with no key
+    import uvicorn  # noqa: F401
+
+    print(f"selftest ok: OCR ({'+'.join(settings.languages)}), searchable PDF, database and search all work")
+    return 0
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -358,6 +409,7 @@ def main(argv: list[str] | None = None) -> int:
     backup.set_defaults(func=cmd_backup)
 
     sub.add_parser("doctor", help="check the installation").set_defaults(func=cmd_doctor)
+    sub.add_parser("selftest", help="OCR and index a generated page in a temp folder").set_defaults(func=cmd_selftest)
 
     importer = sub.add_parser("import", help="ingest a folder of existing documents")
     importer.add_argument("directory")
