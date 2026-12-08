@@ -47,7 +47,7 @@
       <dt>Certificate</dt><dd>{% if tls.leaf_expires %}valid until {{ tls.leaf_expires[:16]|replace("T", " ") }} UTC, renewed automatically{% else %}<span class="badge danger">not seen</span>{% endif %}</dd>
     </dl>
     {% if tls_served and tls_served.error %}<div class="notice error" role="alert">{{ tls_served.error }}</div>{% endif %}
-    <p class="small muted">Before trusting the root on a new device, compare this fingerprint with the one on the container's console (<code>dms doctor</code>). Add a name with <code>dms tls add-name &lt;name&gt;</code>.</p>
+    <p class="small muted">Before trusting the root on a new device, compare this fingerprint with the one on the container's console (<code>dms doctor</code>). Add a name in <a href="/settings#names">Settings</a>.</p>
   </section>
   {% endif %}
 
@@ -63,7 +63,7 @@
     </dl>
     {% if claude_error %}<div class="notice error" role="alert">{{ claude_error }}</div>{% endif %}
     {% for model in unknown_models %}<div class="notice warn">No price is known for <code>{{ model }}</code>; it is counted at a high rate so the cap stops early. Set <code>DMS_PRICE_OVERRIDES</code>.</div>{% endfor %}
-    {% if not api_key_set %}<p class="small muted">Add <code>ANTHROPIC_API_KEY=</code> in <code>{{ settings.env_file }}</code> and restart the services.</p>{% endif %}
+    {% if not api_key_set %}<p class="small muted">Add a Claude API key in <a href="/settings#claude">Settings</a>.</p>{% endif %}
   </section>
 </div>
 

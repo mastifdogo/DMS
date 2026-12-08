@@ -159,15 +159,13 @@ router does give it: `dms tls add-name <name>`.
 Without a key DMS runs with Tesseract only: search works; summaries,
 handwriting and Ask do not. **container**:
 
-```bash
-nano /etc/dms/dms.env
-```
+Signed in to DMS, open **Settings → Claude**, paste the key and choose **Save
+key**. DMS checks it with Anthropic, keeps it in one file on the container's
+disk (not in the database, its backups or on the NAS) and never shows it
+again. Waiting documents continue within a minute; no restart is needed.
 
-Put the key after `ANTHROPIC_API_KEY=`, save, then:
-
-```bash
-systemctl restart dms-web dms-worker
-```
+The key can also be put after `ANTHROPIC_API_KEY=` in `/etc/dms/dms.env`; a
+key saved in Settings is used instead of that one.
 
 The key is never written to a log. A monthly spend cap
 (`DMS_MONTHLY_SPEND_CAP_USD`, default 10) is in the same file.

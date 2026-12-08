@@ -98,3 +98,14 @@ ul.plain li { padding: 0.25rem 0; }
   .scan { height: 70vh; }
   .row { grid-template-columns: 1fr; }
 }
+
+/* Settings: tables with one action per row */
+.card .table-wrap { margin: 0.8rem 0; }
+.card dl { margin: 0.8rem 0; }
+.card form + form, .card form + p { margin-top: 0.8rem; }
+table.actions td:first-child { overflow-wrap: anywhere; }
+table.actions td:last-child { text-align: right; white-space: nowrap; width: 1%; }
+table.actions td { vertical-align: middle; }
+@media (max-width: 560px) {
+  table.actions .wide-only { display: none; }
+}

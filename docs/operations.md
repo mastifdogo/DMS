@@ -179,6 +179,10 @@ dms create-admin
 
 resets the password (prints a new one, to be changed at the next login).
 
+API tokens, the certificate's names and the Claude API key can also be managed
+under **Settings** in DMS. A name added there is applied by a root unit
+(`dms-tls.path`) within seconds; the app itself cannot change Caddy.
+
 ```bash
 dms api-token list
 ```

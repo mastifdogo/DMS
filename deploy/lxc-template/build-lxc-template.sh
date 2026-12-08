@@ -23,7 +23,7 @@ BASE_PACKAGES=(systemd-sysv dbus login iproute2 iputils-ping ifupdown isc-dhcp-c
 	ca-certificates curl less nano procps tzdata)
 # Units to enable in the image.
 UNITS=(dms-firstboot.service dms-web.service dms-worker.service dms-backup.timer caddy.service
-	dms-update.timer dms-update.path)
+	dms-update.timer dms-update.path dms-tls.path)
 # OCR languages whose data must be in the image.
 LANGS=(eng fra osd)
 # Files that must exist in the finished image; the build fails if one is missing.
@@ -202,6 +202,7 @@ in_root sh -c 'grep -q "^AmbientCapabilities=.*CAP_NET_BIND_SERVICE" /usr/lib/sy
 # No secrets, nothing that must be unique per container, and no caches.
 for f in etc/$APP/$APP.env etc/$APP/provisioned var/lib/$APP/$APP.db root/$APP-admin-password root/$APP-api-token \\
 	var/lib/$APP/update-config/run-now var/lib/$APP/update-config/auto var/lib/$APP/update-status/status.json var/lib/$APP/update-status/.fresh \\
+	var/lib/$APP/claude-api-key var/lib/$APP/tls-config/request var/lib/$APP/update-status/tls.json \\
 	etc/caddy/dms/Caddyfile etc/caddy/dms/root.crt; do
 	[ ! -e "\$root/\$f" ] || { echo "the image must not contain /\$f" >&2; exit 1; }
 done

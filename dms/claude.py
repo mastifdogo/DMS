@@ -52,7 +52,7 @@ def get_client(settings: Settings | None = None) -> anthropic.Anthropic:
 def ensure_usable(conn: sqlite3.Connection, settings: Settings) -> None:
     state = spend.state(conn, settings)
     if state.code == "no_key":
-        raise ClaudeUnavailable("no ANTHROPIC_API_KEY is configured")
+        raise ClaudeUnavailable("no Claude API key is set (Settings, or ANTHROPIC_API_KEY)")
     if state.code == "cap":
         raise SpendCapReached(f"monthly spend cap reached (${state.spent:.2f} of ${state.cap:.2f})")
 
@@ -100,7 +100,7 @@ def complete(conn: sqlite3.Connection, *, purpose: str, prompt: Prompt, params: 
         else:
             message = client.messages.create(**params)
     except (anthropic.AuthenticationError, anthropic.PermissionDeniedError) as exc:
-        _remember_error(conn, "The API key was rejected. Check ANTHROPIC_API_KEY.")
+        _remember_error(conn, "The Claude API key was rejected. Replace it in Settings.")
         spend.record(conn, model=model, status="error", error=f"{type(exc).__name__}", **common)
         raise ClaudeError("the API key was rejected", retry=False) from exc
     except anthropic.BadRequestError as exc:

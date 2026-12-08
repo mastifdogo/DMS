@@ -47,7 +47,8 @@ and run `update-ca-certificates`). Never turn certificate checking off
 instead.
 
 Use a name the certificate covers: `GET /status` lists them in `tls.names`.
-The owner adds one on the DMS machine with `dms tls add-name <name>`.
+The owner adds one in DMS under **Settings → Connect another server**, or on
+the DMS machine with `dms tls add-name <name>`.
 Connecting by IP address works when that address is in the list.
 
 A rebuilt DMS container has a new root: every client must fetch and
@@ -61,7 +62,8 @@ has already sent its token in clear text.
 
 ## Tokens
 
-Create, list and revoke tokens on the DMS machine:
+Create and revoke tokens in DMS under **Settings → API tokens** (a new token
+is shown once), or on the DMS machine:
 
 ```bash
 dms api-token create wiki

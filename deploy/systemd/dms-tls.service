@@ -1,0 +1,12 @@
+# /etc/systemd/system/dms-tls.service: adds or removes names in the HTTPS
+# certificate when the app asks (dms-tls.path). Runs as root: it rewrites the
+# Caddyfile and reloads Caddy. The app only writes the request; every name is
+# checked again here, and Caddy's keys are never touched.
+[Unit]
+Description=dms certificate names
+After=dms-firstboot.service caddy.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/dms tls apply-requests
+TimeoutStartSec=5min

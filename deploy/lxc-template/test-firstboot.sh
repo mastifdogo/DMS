@@ -49,7 +49,10 @@ grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+' "$root/opt/dms/VERSION" || fail "no /opt/dms
 [ "$(stat -c '%a %u:%g' "$root/var/lib/dms/update-config")" = "750 990:990" ] || fail "update-config is not the service user's"
 [ "$(stat -c '%a %u:%g' "$root/var/lib/dms/update-status")" = "750 0:990" ] || fail "update-status must be writable by root only"
 [ "$(stat -c '%a %u' "$root/var/cache/dms-update")" = "700 0" ] || fail "the update cache is not root-only"
-for unit in dms-update.timer dms-update.path; do
+[ "$(stat -c '%a %u:%g' "$root/var/lib/dms/tls-config")" = "750 990:990" ] || fail "tls-config is not the service user's"
+[ -z "$(find "$root/var/lib/dms/tls-config" -mindepth 1)" ] || fail "the image carries a request for certificate names"
+[ ! -e "$root/var/lib/dms/claude-api-key" ] || fail "the image carries a Claude API key"
+for unit in dms-update.timer dms-update.path dms-tls.path; do
 	[ -n "$(find "$root/etc/systemd/system" -type l -name "$unit")" ] || fail "$unit is not enabled"
 done
 if in_root runuser -u dms -- sh -c 'echo x >/var/lib/dms/update-status/status.json || echo x >/etc/dms/update-repo || echo x >/usr/local/sbin/dms-update' 2>/dev/null; then
@@ -107,6 +110,24 @@ in_root dms tls remove-name extra-name.lan >/dev/null || fail "tls remove-name"
 [ "$(sed -n 's/^TLS_NAMES=//p' "$root/etc/dms/dms.env")" = "$names" ] || fail "names differ after add and remove"
 [ "$(stat -c '%a %u:%g' "$root/etc/dms/dms.env")" = "640 0:990" ] || fail "dms.env changed mode or owner"
 ok "dms tls add-name / remove-name rewrite and validate the Caddyfile"
+# The Settings page: the service user only asks; root checks and applies.
+in_root runuser -u dms -- sh -c 'printf "add from-settings.lan\nadd http://bad\n" >/var/lib/dms/tls-config/request' || fail "the service user cannot ask for a name"
+in_root dms tls apply-requests >/dev/null 2>&1 || fail "tls apply-requests"
+grep -q "from-settings.lan" "$root/etc/caddy/dms/Caddyfile" || fail "a name asked for from Settings did not reach the Caddyfile"
+if grep -q "bad" "$root/etc/caddy/dms/Caddyfile"; then fail "a bad name asked for from Settings was accepted"; fi
+[ ! -e "$root/var/lib/dms/tls-config/request" ] || fail "the request was not removed"
+[ "$(stat -c '%a %u:%g' "$root/var/lib/dms/update-status/tls.json")" = "640 0:990" ] || fail "tls.json has the wrong owner or mode"
+in_root runuser -u dms -- sh -c 'printf "remove from-settings.lan\n" >/var/lib/dms/tls-config/request'
+in_root dms tls apply-requests >/dev/null 2>&1 || fail "tls apply-requests (remove)"
+[ "$(sed -n 's/^TLS_NAMES=//p' "$root/etc/dms/dms.env")" = "$names" ] || fail "names differ after add and remove from Settings"
+if in_root runuser -u dms -- sh -c 'echo x >/var/lib/dms/update-status/tls.json || echo x >>/etc/caddy/dms/Caddyfile' 2>/dev/null; then
+	fail "the service user can write the names result or the Caddyfile"
+fi
+# A Claude API key saved on the Settings page: one private file, picked up without a restart.
+in_root runuser -u dms -- /opt/dms/venv/bin/python -c 'from dms import claude_key, config; claude_key.save("sk-ant-test-" + "k" * 40); s = config.get_settings(); assert s.api_key_source == "settings", s.api_key_source' || fail "saving a Claude API key"
+[ "$(stat -c '%a %u:%g' "$root/var/lib/dms/claude-api-key")" = "600 990:990" ] || fail "the saved key is not private to the service user"
+rm -f "$root/var/lib/dms/claude-api-key" "$root/var/lib/dms/update-status/tls.json"
+ok "Settings: names are asked for by the app and applied by root; a saved Claude key is a private file"
 in_root /usr/local/sbin/dms-firstboot | grep -q "already provisioned" || fail "second run did not stop at the state file"
 if in_root /usr/local/bin/dms doctor >"$work/doctor" 2>&1; then fail "doctor passed although /data is not mounted"; fi
 grep -q "FAIL.*/data is a mount" "$work/doctor" || fail "doctor did not report the missing mount"

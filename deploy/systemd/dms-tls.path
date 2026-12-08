@@ -1,0 +1,11 @@
+# /etc/systemd/system/dms-tls.path: applies a change of the certificate's
+# names the moment the app asks for one (Settings → Connect another server).
+[Unit]
+Description=Apply a change of dms certificate names when the app asks for one
+
+[Path]
+PathExists=/var/lib/dms/tls-config/request
+Unit=dms-tls.service
+
+[Install]
+WantedBy=paths.target

@@ -27,8 +27,8 @@ wins over the reference if they differ.
   once. It is public: `http://<dms-name>/ca.crt`. Have the user confirm
   its fingerprint against DMS's console (see "HTTPS" below), then keep
   the file with the program's config and point `DMS_CA` at it.
-- **A token.** The user creates one per program on the DMS machine and it
-  is shown once:
+- **A token.** The user creates one per program in DMS under **Settings →
+  API tokens**, or on the DMS machine, and it is shown once:
 
   ```bash
   dms api-token create wiki
@@ -164,7 +164,7 @@ HTTPS, with a certificate from its own certificate authority. Three rules:
   the order to check them: `DMS_CA` not set or pointing at an old file;
   DMS was rebuilt and has a new root (`tls.root_sha256` in `/status`
   changed; fetch and confirm the new one); the address is a name or IP the
-  certificate does not cover (the owner runs `dms tls add-name <name>`
+  certificate does not cover (the owner adds it under Settings, or runs `dms tls add-name <name>`
   on the DMS machine); the program's clock is badly wrong.
 
 Send API calls to `https://` directly. Port 80 redirects, but a client that

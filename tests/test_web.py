@@ -28,7 +28,7 @@ def test_runs_without_an_api_key(env, client):
     assert client.get("/healthz").text == "ok"
     assert client.get("/").status_code == 200
     status = client.get("/status")
-    assert "Tesseract only" in status.text and "ANTHROPIC_API_KEY" in status.text
+    assert "Tesseract only" in status.text and "/settings#claude" in status.text
 
 
 def test_search_page_filters_and_highlights(env, conn, client):

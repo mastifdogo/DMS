@@ -173,6 +173,9 @@ install -m 0755 "$src/deploy/dms-update.sh" /usr/local/sbin/dms-update
 install -d -m 0750 -o "$APP" -g "$APP" "$STATE_DIR/update-config"
 install -d -m 0750 -o root -g "$APP" "$STATE_DIR/update-status"
 install -d -m 0700 -o root -g root "/var/cache/$APP-update"
+# The same arrangement for the certificate's names: the app asks in
+# tls-config, root (dms-tls.service) applies and reports in update-status.
+install -d -m 0750 -o "$APP" -g "$APP" "$STATE_DIR/tls-config"
 # Where releases come from. Root's file: the app cannot change it. A fork
 # sets DMS_UPDATE_REPO when installing; an existing choice is kept.
 if [ -n "${DMS_UPDATE_REPO:-}" ] || [ ! -s "$CONF_DIR/update-repo" ]; then
@@ -180,7 +183,7 @@ if [ -n "${DMS_UPDATE_REPO:-}" ] || [ ! -s "$CONF_DIR/update-repo" ]; then
 fi
 chown root:"$APP" "$CONF_DIR/update-repo" && chmod 0644 "$CONF_DIR/update-repo"
 
-units="dms-firstboot.service dms-web.service dms-worker.service dms-backup.service dms-backup.timer dms-update.service dms-update.timer dms-update.path"
+units="dms-firstboot.service dms-web.service dms-worker.service dms-backup.service dms-backup.timer dms-update.service dms-update.timer dms-update.path dms-tls.service dms-tls.path"
 for unit in $units; do
 	install -m 0644 "$src/deploy/systemd/$unit" "/etc/systemd/system/$unit"
 done
@@ -197,7 +200,7 @@ install -d -m 0755 /etc/caddy/dms
 if command -v systemctl >/dev/null 2>&1; then
 	[ -d /run/systemd/system ] && systemctl daemon-reload
 	systemctl enable dms-firstboot.service dms-web.service dms-worker.service dms-backup.timer \
-		dms-update.timer dms-update.path caddy.service >/dev/null 2>&1 ||
+		dms-update.timer dms-update.path dms-tls.path caddy.service >/dev/null 2>&1 ||
 		log "WARNING: could not enable the systemd units"
 fi
 
@@ -211,7 +214,7 @@ if [ -f "$CONF_DIR/provisioned" ]; then
 		systemctl restart dms-web dms-worker
 		if [ "$migrated" = yes ]; then systemctl restart caddy.service; "/usr/local/bin/$APP" motd >/dev/null 2>&1 || true; fi
 		# Newly installed timers and the updater's trigger start without a reboot.
-		systemctl start dms-backup.timer dms-update.timer dms-update.path || true
+		systemctl start dms-backup.timer dms-update.timer dms-update.path dms-tls.path || true
 		log "upgraded and restarted. Check with: dms doctor"
 	fi
 elif [ -d /run/systemd/system ]; then

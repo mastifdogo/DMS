@@ -59,9 +59,8 @@
       </div>
       {% elif claude.code == "no_key" %}
       <div class="notice plain">
-        Running with Tesseract only. To have Claude read hard pages and fill in titles, dates and summaries, put your API key
-        after <code>ANTHROPIC_API_KEY=</code> in <code>{{ env_file }}</code>, then
-        <code>systemctl restart dms-web dms-worker</code>.
+        Running with Tesseract only. To have Claude read hard pages and fill in titles, dates and summaries, add your API key
+        in <a href="/settings#claude">Settings</a>.
       </div>
       {% endif %}
       {% if flash %}<div class="notice ok" role="status">{{ flash }}</div>{% endif %}

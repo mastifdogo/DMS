@@ -20,30 +20,125 @@
   <p class="small muted">Forgotten it? On the container's console: <code>dms create-admin</code> prints a new one.</p>
 </div>
 {% endif %}
+<div class="card" id="claude">
+  <h2>Claude</h2>
+  {% if key_error %}<div class="notice error" role="alert">{{ key_error }}</div>{% endif %}
+  <p>{% if key.source == "settings" %}<span class="badge ok">Key saved</span> {% if key.ending %}ending in <code>…{{ key.ending }}</code>{% endif %}
+    {% elif key.source == "env" %}<span class="badge ok">Key set</span> in <code>{{ env_file }}</code>{% if key.ending %}, ending in <code>…{{ key.ending }}</code>{% endif %}. A key saved here is used instead.
+    {% else %}<span class="badge warn">No key</span> DMS runs with Tesseract only. With a key, Claude reads hard pages, fills in titles, dates and summaries, and answers questions.{% endif %}</p>
+  <form class="stack" method="post" action="/settings/claude-key" autocomplete="off">
+    <label for="claude-key">{{ "Replace the key" if key.source else "Claude API key" }}</label>
+    <input id="claude-key" name="key" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…" required
+      {% if key_error %}aria-invalid="true"{% endif %}>
+    <button class="primary" type="submit" title="Check the key with Anthropic and save it">Save key</button>
+  </form>
+  {% if key.source == "settings" %}
+  <form method="post" action="/settings/claude-key/remove" onsubmit="return confirm('Remove the saved Claude API key?')">
+    <button type="submit" title="Delete the saved key from this container">Remove saved key</button>
+  </form>
+  {% endif %}
+  <p class="small muted">Create a key at <span class="mono">console.anthropic.com</span>. It is checked with Anthropic, kept in one file on
+    the container's disk and never shown again; it is not in the database, its backups or on the NAS. Spending stops at
+    ${{ "%.2f"|format(claude.cap) }} a month (<code>DMS_MONTHLY_SPEND_CAP_USD</code> in <code>{{ env_file }}</code>).
+    Documents tagged or foldered <code>local_only</code> are never sent.</p>
+</div>
 {% if tls %}
-<div class="card">
+<div class="card" id="names">
   <h2>Connect another server</h2>
-  <p>A program that uses the API must trust this DMS's root certificate. It is a public file, not a key.</p>
+  <p>A program that uses the API needs three things: this DMS's root certificate, an address the certificate covers, and a token.</p>
   {% if tls.root_sha256 %}
   <a class="button primary" href="/settings/root-certificate" download="dms-root.crt" title="Save the root certificate as dms-root.crt">Download root certificate</a>
   <dl>
-    <dt>Address</dt><dd>{% for name in tls.names %}<code>https://{{ name }}/api/v1</code>{{ ", " if not loop.last }}{% else %}none{% endfor %}</dd>
     <dt>Root SHA-256</dt><dd><code class="fingerprint">{{ tls.root_sha256 }}</code></dd>
   </dl>
-  <p class="small muted">On the other server, point the program at the file (<code>DMS_CA=/path/to/dms-root.crt</code> for the
-    bundled Python client, <code>curl --cacert</code>, <code>NODE_EXTRA_CA_CERTS</code>) and check it with
-    <code>openssl x509 -in dms-root.crt -noout -fingerprint -sha256</code>: it must print the value above. The program must
-    use one of the addresses listed; add another on the container's console with <code>dms tls add-name &lt;name&gt;</code>.
-    It also needs a token: <code>dms api-token create &lt;name&gt;</code>.</p>
+  <p class="small muted">The file is public, not a key. On the other server, point the program at it
+    (<code>DMS_CA=/path/to/dms-root.crt</code> for the bundled Python client, <code>curl --cacert</code>,
+    <code>NODE_EXTRA_CA_CERTS</code>) and check it with
+    <code>openssl x509 -in dms-root.crt -noout -fingerprint -sha256</code>: it must print the value above.</p>
   {% else %}
   <div class="notice error" role="alert">The root certificate has not been created yet. On the container's console: <code>dms upgrade-tls</code>.</div>
   {% endif %}
+  <h3>Addresses the certificate covers</h3>
+  {% if names_error %}<div class="notice error" role="alert">{{ names_error }}</div>{% endif %}
+  {% if names.pending %}<div class="notice plain" role="status">A change is being applied. Reload this page in a few seconds.</div>
+  {% elif names.result and not names.result.ok %}<div class="notice error" role="alert">Last change: {{ names.result.message }}</div>{% endif %}
+  <div class="table-wrap">
+    <table class="actions">
+      <thead><tr><th>API address</th><th></th></tr></thead>
+      <tbody>
+        {% for name in tls.names %}
+        <tr>
+          <td><code>https://{{ name }}/api/v1</code>{% if name == names.host %} <span class="badge">in use now</span>{% endif %}</td>
+          <td>{% if names.available and tls.names|length > 1 and name != names.host %}
+            <form method="post" action="/settings/names/remove" onsubmit="return confirm('Remove {{ name }}? Clients that use it will no longer connect.')">
+              <input type="hidden" name="name" value="{{ name }}"><button type="submit" title="Stop answering as {{ name }}">Remove</button>
+            </form>{% endif %}</td>
+        </tr>
+        {% else %}
+        <tr><td colspan="2">none</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% if names.available %}
+  <form class="stack" method="post" action="/settings/names/add">
+    <label for="new-name">Add a hostname or IPv4 address</label>
+    <input id="new-name" name="name" required maxlength="253" autocapitalize="none" spellcheck="false" placeholder="dms.example.lan or 192.168.1.50"
+      {% if names_error %}aria-invalid="true"{% endif %}>
+    <button type="submit" title="Have the certificate cover this name too">Add address</button>
+  </form>
+  <p class="small muted">The other server must be able to reach DMS by the name you add (DNS or its hosts file). No
+    <code>https://</code>, port or wildcard. The new certificate is issued within seconds.</p>
+  {% else %}
+  <p class="small muted">Add a name on the container's console: <code>dms tls add-name &lt;name&gt;</code>.</p>
+  {% endif %}
 </div>
 {% endif %}
+<div class="card" id="tokens">
+  <h2>API tokens</h2>
+  {% if new_token %}
+  <div class="notice ok" role="status">
+    <p>Token <strong>{{ new_token.name }}</strong> created. Copy it now: it is not shown again.</p>
+    <p><code class="fingerprint" id="new-token">{{ new_token.value }}</code></p>
+    <button type="button" onclick="navigator.clipboard.writeText(document.getElementById('new-token').textContent).then(() => { this.textContent = 'Copied'; })" title="Copy the token to the clipboard">Copy</button>
+  </div>
+  {% endif %}
+  {% if token_error %}<div class="notice error" role="alert">{{ token_error }}</div>{% endif %}
+  {% if tokens %}
+  <div class="table-wrap">
+    <table class="actions">
+      <thead><tr><th>Name</th><th>Access</th><th class="wide-only">Created</th><th class="wide-only">Last used</th><th></th></tr></thead>
+      <tbody>
+        {% for token in tokens %}
+        <tr>
+          <td>{{ token.name }}</td>
+          <td>{{ "read-only" if token.read_only else "full" }}</td>
+          <td class="wide-only">{{ token.created_at[:10] }}</td>
+          <td class="wide-only">{{ token.last_used_at[:16]|replace("T", " ") if token.last_used_at else "never" }}</td>
+          <td><form method="post" action="/settings/tokens/revoke" onsubmit="return confirm('Revoke this token? The program using it is refused from now on.')">
+            <input type="hidden" name="name" value="{{ token.name }}"><button class="danger" type="submit" title="Refuse this token from now on">Revoke</button>
+          </form></td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p class="muted">No tokens yet.</p>
+  {% endif %}
+  <form class="stack" method="post" action="/settings/tokens/create" autocomplete="off">
+    <label for="token-name">New token for</label>
+    <input id="token-name" name="name" required maxlength="60" placeholder="the program that will use it, e.g. wiki"
+      {% if token_error %}aria-invalid="true"{% endif %}>
+    <label class="inline"><input type="checkbox" name="read_only" value="on"> Read-only: can search and read, not upload, change or ask Claude</label>
+    <button class="primary" type="submit" title="Create a token and show it once">Create token</button>
+  </form>
+  <p class="small muted">One token per program, so one can be revoked without touching the others. A program sends it as
+    <code>Authorization: Bearer &lt;token&gt;</code> (<code>DMS_TOKEN</code> for the bundled client).</p>
+</div>
 <div class="card">
   <h2>Everything else</h2>
-  <p class="small muted">The Claude API key, the monthly spend cap, OCR languages and the names DMS answers to are set on the
-    container's console, in <code>{{ env_file }}</code> and with <code>dms tls add-name</code>. <a href="/status">Status</a>
-    shows what is in effect; <a href="/updates">Updates</a> installs new releases.</p>
+  <p class="small muted">The monthly spend cap, the models and OCR languages are set on the container's console, in
+    <code>{{ env_file }}</code>. <a href="/status">Status</a> shows what is in effect; <a href="/updates">Updates</a> installs new releases.</p>
 </div>
 {% endblock %}

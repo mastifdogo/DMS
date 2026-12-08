@@ -348,6 +348,12 @@ def cmd_tls(args) -> int:
                 return 1
             print(f"root SHA-256 {tls.fingerprint(tls.root_file(settings)) or 'not found'}", file=sys.stderr)
             return 0
+        if args.action == "apply-requests":   # root, from dms-tls.service: what the Settings page asked for
+            ok, message = tls.apply_requests(settings)
+            print(message, file=sys.stdout if ok else sys.stderr)
+            if Path("/etc/dms/provisioned").exists():
+                write_motd(get_settings())
+            return 0   # recorded for the Settings page; a refused name is not a failed unit
         if args.action == "setup":      # first boot: names, Caddyfile, CA. Caddy is not running yet.
             names = tls.setup(settings, reload=False)
         elif args.action == "sync":     # before Caddy starts, at every boot
@@ -762,7 +768,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("doctor", help="check the installation").set_defaults(func=cmd_doctor)
 
     tls_parser = sub.add_parser("tls", help="names in the HTTPS certificate: names | add-name NAME | remove-name NAME")
-    tls_parser.add_argument("action", choices=["names", "add-name", "remove-name", "sync", "setup"])
+    tls_parser.add_argument("action", choices=["names", "add-name", "remove-name", "sync", "setup", "apply-requests"])
     tls_parser.add_argument("name", nargs="?", help="a hostname or IPv4 address, e.g. dms.lan")
     tls_parser.set_defaults(func=cmd_tls)
 

@@ -14,11 +14,13 @@ from __future__ import annotations
 
 import hashlib
 import ipaddress
+import json
 import os
 import re
 import shutil
 import socket
 import ssl
+import stat as stat_module
 import subprocess
 import tempfile
 import threading
@@ -248,7 +250,149 @@ def info(settings: Settings | None = None) -> dict:
     }
 
 
+# ---- asking for a change of names (the app) --------------------------------------
+#
+# The app cannot write the Caddyfile or reload Caddy. Like updates, it only
+# asks: lines "add NAME" / "remove NAME" in a file in a folder it owns. A root
+# unit (dms-tls.path) runs `dms tls apply-requests`, which checks every
+# line again, applies it and writes what happened where only root can write.
+
+MAX_NAMES = 30
+
+
+def request_file(settings: Settings) -> Path:
+    return settings.db_path.parent / "tls-config" / "request"
+
+
+def result_file(settings: Settings) -> Path:
+    return settings.db_path.parent / "update-status" / "tls.json"
+
+
+def requests_available(settings: Settings | None = None) -> bool:
+    """False on a development machine and on an install without the root unit."""
+    settings = settings or get_settings()
+    return settings.behind_caddy and request_file(settings).parent.is_dir()
+
+
+def ask(action: str, name: str, settings: Settings | None = None) -> str:
+    """Queue one change. Raises TlsError with a reason when it cannot be done."""
+    settings = settings or get_settings()
+    if action not in ("add", "remove"):
+        raise TlsError("unknown action")
+    name = normalise(name)
+    names = list(settings.tls_names)
+    if action == "add":
+        if name in names:
+            raise TlsError(f"{name} is already covered")
+        if len(names) >= MAX_NAMES:
+            raise TlsError(f"the certificate already has {MAX_NAMES} names; remove one first")
+    else:
+        if name not in names:
+            raise TlsError(f"{name} is not in the list")
+        if len(names) == 1:
+            raise TlsError("that is the last name; add another one first")
+    target = request_file(settings)
+    try:
+        earlier = target.read_text()[:4096] if target.is_file() else ""
+    except OSError:
+        earlier = ""
+    handle, temp = tempfile.mkstemp(dir=target.parent, prefix=".request-")
+    with os.fdopen(handle, "w") as stream:
+        stream.write(earlier + f"{action} {name}\n")
+    os.replace(temp, target)
+    return name
+
+
+def pending(settings: Settings | None = None) -> bool:
+    return request_file(settings or get_settings()).exists()
+
+
+def last_result(settings: Settings | None = None) -> dict | None:
+    try:
+        raw = json.loads(result_file(settings or get_settings()).read_text())
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    return {"ok": bool(raw.get("ok")), "message": str(raw.get("message") or "")[:500], "at": str(raw.get("at") or "")[:40]}
+
+
 # ---- changing the system (root only) --------------------------------------------
+
+def _take_requests(path: Path) -> list[str]:
+    """Read and remove the request file. It sits in a folder the service user
+    owns, so nothing about it is trusted: no symlinks, a regular file only,
+    a small size; whatever is there is removed so the trigger does not loop."""
+    lines: list[str] = []
+    try:
+        handle = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        try:
+            if stat_module.S_ISREG(os.fstat(handle).st_mode):
+                lines = os.read(handle, 4096).decode("ascii", "replace").splitlines()
+        finally:
+            os.close(handle)
+    except OSError:
+        pass
+    try:
+        if path.is_dir() and not path.is_symlink():
+            shutil.rmtree(path, ignore_errors=True)
+        else:
+            path.unlink(missing_ok=True)
+    except OSError:
+        pass
+    return lines[:20]
+
+
+def apply_requests(settings: Settings | None = None) -> tuple[bool, str]:
+    """Root: apply what the app asked for. Returns (ok, message) and records it."""
+    need_root()
+    settings = settings or get_settings()
+    lines = _take_requests(request_file(settings))
+    names = list(settings.tls_names)
+    done: list[str] = []
+    problems: list[str] = []
+    for line in lines:
+        parts = line.split()
+        if len(parts) != 2 or parts[0] not in ("add", "remove"):
+            problems.append("a request that is not 'add NAME' or 'remove NAME' was ignored")
+            continue
+        try:
+            name = normalise(parts[1])
+        except TlsError as exc:
+            problems.append(str(exc))
+            continue
+        if parts[0] == "add" and name not in names:
+            if len(names) >= MAX_NAMES:
+                problems.append(f"{name}: the certificate already has {MAX_NAMES} names")
+                continue
+            names.append(name)
+            done.append(f"added {name}")
+        elif parts[0] == "remove" and name in names:
+            if len(names) == 1:
+                problems.append(f"{name} is the last name and stays")
+                continue
+            names.remove(name)
+            done.append(f"removed {name}")
+    ok = not problems
+    if done:
+        try:
+            write(names, settings)
+        except TlsError as exc:
+            ok, done = False, []
+            problems.append(str(exc))
+    message = "; ".join(done + problems) or "nothing to change"
+    target = result_file(settings)
+    try:
+        temp = target.with_name("tls.json.new")
+        temp.write_text(json.dumps({"ok": ok, "message": message,
+                                    "at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}) + "\n")
+        os.chown(temp, 0, target.parent.stat().st_gid)
+        os.chmod(temp, 0o640)
+        os.replace(temp, target)
+    except OSError:
+        pass
+    return ok, message
+
 
 def need_root() -> None:
     if os.geteuid() != 0:

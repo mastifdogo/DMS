@@ -5,7 +5,6 @@ from __future__ import annotations
 import os
 import secrets
 from dataclasses import dataclass, field
-from functools import lru_cache
 from pathlib import Path
 
 DEFAULT_ENV_FILE = "/etc/dms/dms.env"
@@ -64,6 +63,7 @@ class Settings:
     stable_seconds: int
     max_upload_mb: int
     anthropic_api_key: str = field(repr=False)  # never printed or logged
+    api_key_source: str  # "settings" (saved on the Settings page), "env" (the env file) or ""
     model_fast: str
     model_strong: str
     effort_fast: str
@@ -101,8 +101,55 @@ class Settings:
         return [lang for lang in self.ocr_langs.split("+") if lang]
 
 
-@lru_cache(maxsize=1)
+KEY_FILE_NAME = "claude-api-key"
+
+
+def key_file(settings: "Settings | Path") -> Path:
+    """Where a Claude API key entered on the Settings page is kept: beside the
+    database on the container's disk, readable by the service user only. Not
+    in the database (its backups go to the NAS) and never on the NAS."""
+    db_path = settings if isinstance(settings, Path) else settings.db_path
+    return db_path.parent / KEY_FILE_NAME
+
+
+def _read_key_file(path: Path) -> str:
+    try:
+        if path.stat().st_size > 1024:
+            return ""
+        return path.read_text().strip()
+    except (OSError, ValueError):
+        return ""
+
+
+def _mtime(path: Path) -> int:
+    try:
+        return path.stat().st_mtime_ns
+    except OSError:
+        return 0
+
+
+_cached: "tuple[tuple, Settings] | None" = None
+
+
 def get_settings() -> Settings:
+    """The settings, read again when the env file or the key file changes: a
+    name added to the certificate or a key saved on the Settings page takes
+    effect in the web app and the worker without a restart."""
+    global _cached
+    env_path = os.environ.get("DMS_ENV_FILE", DEFAULT_ENV_FILE)
+    if _cached is not None:
+        stamp, settings = _cached
+        if stamp == (env_path, _mtime(Path(env_path)), _mtime(key_file(settings))):
+            return settings
+    settings = _load_settings()
+    _cached = ((env_path, _mtime(Path(env_path)), _mtime(key_file(settings))), settings)
+    return settings
+
+
+_ephemeral_secret = secrets.token_urlsafe(32)
+
+
+def _load_settings() -> Settings:
     env_file = Path(os.environ.get("DMS_ENV_FILE", DEFAULT_ENV_FILE))
     env = _read_env_file(env_file)
     env.update(os.environ)  # the real environment wins over the file
@@ -115,11 +162,14 @@ def get_settings() -> Settings:
     ephemeral = not secret
     if ephemeral:
         # Fine for a local run: sessions simply end when the process restarts.
-        secret = secrets.token_urlsafe(32)
+        secret = _ephemeral_secret
 
+    db_path = Path(get("DMS_DB_PATH", "/var/lib/dms/dms.db"))
+    # A key saved on the Settings page wins over the one in the env file.
+    saved_key = _read_key_file(key_file(db_path))
     return Settings(
         data_dir=Path(get("DMS_DATA_DIR", "/data")),
-        db_path=Path(get("DMS_DB_PATH", "/var/lib/dms/dms.db")),
+        db_path=db_path,
         work_dir=Path(get("DMS_WORK_DIR", "/var/tmp/dms")),
         env_file=env_file,
         port=int(get("DMS_PORT", "8080")),
@@ -141,7 +191,8 @@ def get_settings() -> Settings:
         poll_interval=int(get("DMS_POLL_INTERVAL", "30")),
         stable_seconds=int(get("DMS_STABLE_SECONDS", "10")),
         max_upload_mb=int(get("DMS_MAX_UPLOAD_MB", "200")),
-        anthropic_api_key=get("ANTHROPIC_API_KEY", "").strip(),
+        anthropic_api_key=saved_key or get("ANTHROPIC_API_KEY", "").strip(),
+        api_key_source="settings" if saved_key else ("env" if get("ANTHROPIC_API_KEY", "").strip() else ""),
         model_fast=get("DMS_MODEL_FAST", "claude-haiku-5-5"),
         model_strong=get("DMS_MODEL_STRONG", "claude-sonnet-5-5"),
         effort_fast=get("DMS_EFFORT_FAST", "low"),
@@ -162,4 +213,5 @@ def get_settings() -> Settings:
 
 def reset_settings() -> None:
     """Forget cached settings (tests change the environment between cases)."""
-    get_settings.cache_clear()
+    global _cached
+    _cached = None

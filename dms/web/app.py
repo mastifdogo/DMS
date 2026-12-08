@@ -20,7 +20,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 import json
 
-from .. import __version__, ask, auth, claude_steps, db, index, ingest, jobs, markup, review, spend, storage, tls, updates
+from .. import __version__, ask, auth, claude_key, claude_steps, db, index, ingest, jobs, markup, review, spend, storage, tls, updates
 from . import api, files, uploads
 from ..config import get_settings
 
@@ -394,10 +394,84 @@ def create_app() -> FastAPI:
 
     # ---- status ------------------------------------------------------------
 
-    @app.get("/settings")
-    def settings_page(request: Request):
+    def settings_view(request: Request, conn, status_code: int = 200, **extra):
         settings = get_settings()
-        return render(request, "settings.html", tls=tls.info(settings) if settings.behind_caddy else None)
+        names = None
+        if settings.behind_caddy:
+            names = {"available": tls.requests_available(settings), "pending": tls.pending(settings),
+                     "result": tls.last_result(settings), "host": (request.headers.get("host") or "").split(":")[0].lower()}
+        response = render(request, "settings.html", status_code=status_code,
+                          tls=tls.info(settings) if settings.behind_caddy else None, names=names,
+                          tokens=auth.list_api_tokens(conn), key=claude_key.view(settings), **extra)
+        # The page can carry a token that is shown once: never keep a copy.
+        response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def settings_done(request: Request, message: str, anchor: str = "") -> Response:
+        request.session["flash"] = message
+        return redirect(request, "/settings" + (f"#{anchor}" if anchor else ""))
+
+    @app.get("/settings")
+    def settings_page(request: Request, conn=Depends(get_conn)):
+        return settings_view(request, conn)
+
+    # The Claude API key. It arrives in a form body (never in a URL, never
+    # logged), goes to one file on the container's disk and is not shown again.
+    @app.post("/settings/claude-key")
+    def claude_key_save(request: Request, key: str = Form(""), conn=Depends(get_conn)):
+        try:
+            key = claude_key.clean(key)
+        except claude_key.InvalidKey as exc:
+            return settings_view(request, conn, status_code=400, key_error=str(exc))
+        verdict = claude_key.check(key)
+        if verdict == "rejected":
+            return settings_view(request, conn, status_code=400,
+                                 key_error="Anthropic did not accept that key. Nothing was saved.")
+        claude_key.save(key)
+        db.kv_set(conn, "claude_last_error", "")
+        return settings_done(request, "Claude API key saved and accepted by Anthropic. Waiting documents continue within a minute."
+                             if verdict == "ok" else
+                             "Claude API key saved. Anthropic could not be reached to check it; Status shows whether it works.",
+                             "claude")
+
+    @app.post("/settings/claude-key/remove")
+    def claude_key_remove(request: Request):
+        claude_key.remove()
+        return settings_done(request, "The saved Claude API key was removed.", "claude")
+
+    # API tokens for other programs.
+    @app.post("/settings/tokens/create")
+    def token_create(request: Request, name: str = Form(""), read_only: str = Form(""), conn=Depends(get_conn)):
+        try:
+            if len(name) > 60:
+                raise ValueError("keep the name under 60 characters")
+            token = auth.create_api_token(conn, name, read_only=read_only == "on")
+        except ValueError as exc:
+            return settings_view(request, conn, status_code=400, token_error=str(exc)[:1].upper() + str(exc)[1:] + ".")
+        conn.commit()
+        return settings_view(request, conn, new_token={"name": " ".join(name.split()), "value": token})
+
+    @app.post("/settings/tokens/revoke")
+    def token_revoke(request: Request, name: str = Form(""), conn=Depends(get_conn)):
+        found = auth.revoke_api_token(conn, name)
+        conn.commit()
+        return settings_done(request, f"Token '{name}' revoked. Programs using it are refused from now on." if found
+                             else f"There is no token named '{name}'.", "tokens")
+
+    # Names in the certificate: the app asks, root applies (dms-tls.path).
+    @app.post("/settings/names/{action}")
+    def names_change(request: Request, action: str, name: str = Form(""), conn=Depends(get_conn)):
+        settings = get_settings()
+        try:
+            if action not in ("add", "remove") or not tls.requests_available(settings):
+                raise tls.TlsError("Names cannot be changed from here on this machine")
+            host = (request.headers.get("host") or "").split(":")[0].lower()
+            if action == "remove" and name.strip().lower() == host:
+                raise tls.TlsError(f"You are using {host} right now. Open DMS by another name first, then remove this one")
+            name = tls.ask(action, name, settings)
+        except tls.TlsError as exc:
+            return settings_view(request, conn, status_code=400, names_error=str(exc)[:1].upper() + str(exc)[1:] + ".")
+        return settings_done(request, f"Asked to {action} {name}. It is applied within a few seconds: reload this page.", "names")
 
     @app.get("/settings/root-certificate")
     def root_certificate(request: Request):

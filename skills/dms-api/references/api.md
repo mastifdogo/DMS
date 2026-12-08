@@ -27,7 +27,9 @@ needs two things:
 1. **The root certificate.** It is public and is served without a token at
    `http://<dms-name>/ca.crt` (plain HTTP, so it can be fetched before
    anything is trusted) and at `https://<dms-name>/ca.crt`. It is a PEM
-   file.
+   file. Signed in to DMS, **Settings → Connect another server →
+   Download root certificate** saves the same file as `dms-root.crt` and
+   shows its fingerprint and the addresses the certificate covers.
 2. **A check that it is the right one.** Compare its SHA-256 fingerprint
    with the one DMS prints on its own console (in the login message, and
    from `dms doctor`):
@@ -45,7 +47,8 @@ and run `update-ca-certificates`). Never turn certificate checking off
 instead.
 
 Use a name the certificate covers: `GET /status` lists them in `tls.names`.
-The owner adds one on the DMS machine with `dms tls add-name <name>`.
+The owner adds one in DMS under **Settings → Connect another server**, or on
+the DMS machine with `dms tls add-name <name>`.
 Connecting by IP address works when that address is in the list.
 
 A rebuilt DMS container has a new root: every client must fetch and
@@ -59,7 +62,8 @@ has already sent its token in clear text.
 
 ## Tokens
 
-Create, list and revoke tokens on the DMS machine:
+Create and revoke tokens in DMS under **Settings → API tokens** (a new token
+is shown once), or on the DMS machine:
 
 ```bash
 dms api-token create wiki

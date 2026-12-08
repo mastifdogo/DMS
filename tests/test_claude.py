@@ -242,7 +242,7 @@ def test_without_an_api_key_nothing_is_called_and_documents_wait(conn, env, no_c
     assert conn.execute("SELECT status FROM jobs").fetchone()[0] == "done", "not an error, and not retried forever"
 
     page = client.get("/")
-    assert "Tesseract only" in page.text and "ANTHROPIC_API_KEY=" in page.text and str(env.env_file) in page.text
+    assert "Tesseract only" in page.text and "/settings#claude" in page.text
     assert client.get(f"/documents/{doc_id}").status_code == 200
     assert client.get("/review").status_code == 200
 
