@@ -284,7 +284,7 @@ jobs:
           assets=(dist/template/"$TEMPLATE_FILE" dist/template/SHA256SUMS)
           if gh release view "$TEMPLATE_TAG" >/dev/null 2>&1; then
             gh release upload "$TEMPLATE_TAG" "${assets[@]}" --clobber
-            gh release edit "$TEMPLATE_TAG" --notes-file template-notes.md --latest=false
+            gh release edit "$TEMPLATE_TAG" --title "DMS LXC template" --notes-file template-notes.md --latest=false
           else
             gh release create "$TEMPLATE_TAG" "${assets[@]}" --latest=false \
               --title "DMS LXC template" --notes-file template-notes.md --target "$GITHUB_SHA"
