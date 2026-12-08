@@ -12,7 +12,7 @@ import sqlite3
 import threading
 import time
 
-from . import batch, claude, claude_steps, db, ingest, jobs, pipeline, storage
+from . import batch, claude, claude_steps, db, ingest, jobs, pipeline, sidecar, storage
 from .config import Settings, get_settings
 from .extract import ExtractError
 
@@ -103,6 +103,11 @@ def run_once(conn: sqlite3.Connection, settings: Settings | None = None, scan: b
         batch.submit(conn, settings)
     except storage.StorageUnavailable:
         pass  # the page images are on the NAS; next pass
+    try:
+        # Each changed document's details and text, next to its original on the NAS.
+        summary["sidecars"] = sidecar.write_due(conn, settings)
+    except storage.StorageUnavailable:
+        pass  # they stay due; next pass
     return summary
 
 

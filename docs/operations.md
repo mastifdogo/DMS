@@ -105,6 +105,14 @@ included, must change its address to `https://<name>` and be given the root
   `/data/backups` every night and keeps 14. By hand: `docwiki backup`.
 - **Documents:** originals and searchable PDFs are on the NAS already; back
   up the NAS.
+- **Each document's details and text:** a sidecar file next to its original,
+  `originals/<year>/<month>/<file>.dms.json`, holding the title, date, tags,
+  summary and the text of every page. The worker rewrites it within seconds
+  of any change (never while the NAS is away, and never on the container's
+  disk). It is plain JSON; it holds no logins, tokens or keys. Sidecars are
+  what make the nightly backup enough: whatever happened after the last
+  backup is read back from them. `docwiki doctor` says if any are waiting to
+  be written; `docwiki sidecars write` writes them now.
 - **Not backed up, on purpose:** the HTTPS certificate authority's key. A
   rebuilt container gets a new one; see [https.md](https.md).
 - `/etc/docwiki/docwiki.env` holds the Claude API key. Keep a copy of the
@@ -131,6 +139,24 @@ rm -f /var/lib/docwiki/docwiki.db-wal /var/lib/docwiki/docwiki.db-shm
 ```bash
 systemctl start docwiki-web docwiki-worker
 ```
+
+3. Bring it up to date from the sidecar files. This adds the documents that
+   arrived after that backup and updates the ones edited since, without
+   running OCR or calling Claude again:
+
+```bash
+docwiki sidecars restore --dry-run
+```
+
+```bash
+docwiki sidecars restore
+```
+
+   With no backup at all, the same command on the new, empty database
+   rebuilds every document from its sidecar; only logins, API tokens, past
+   questions and the record of Claude spending are not in sidecars. Files it
+   lists as having no sidecar arrived moments before the container was lost:
+   copy them into `consume` to have them processed.
 
 The login and API tokens are in the database, so the old ones work again
 (and the ones first boot made for the new container are gone). The HTTPS root

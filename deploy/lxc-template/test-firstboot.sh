@@ -137,6 +137,12 @@ done
 [ -n "$(find "$nas/originals" -name bill.png)" ] || fail "the original is not in /data/originals"
 [ -n "$(find "$nas/archive" -name '*.pdf')" ] || fail "no searchable PDF in /data/archive"
 ok "a document dropped in /data/consume is OCRed, indexed and filed"
+side=$(find "$nas/originals" -name 'bill.png.dms.json' | head -n1)
+[ -n "$side" ] || fail "no sidecar file next to the original"
+grep -q '"dms_sidecar": 1' "$side" && grep -q "77120" "$side" || fail "the sidecar does not hold the document's text"
+[ "$(stat -c '%u' "$side")" = 990 ] || fail "the sidecar is not the service user's"
+in_root /usr/local/bin/docwiki sidecars restore --dry-run | grep -q "1 already up to date" || fail "sidecars restore --dry-run"
+ok "its details and text are in a sidecar file next to the original on the NAS"
 
 # 3. Through Caddy, run the way its unit runs it: as the caddy user, with the
 #    one capability that lets it open ports 80 and 443.

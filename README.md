@@ -12,7 +12,8 @@ certificate once on each device ([docs/https.md](docs/https.md)).
 
 - Install on Proxmox: [docs/install-proxmox.md](docs/install-proxmox.md)
 - Trusting the certificate, names, rebuilds: [docs/https.md](docs/https.md)
-- Updates (DMS installs new releases from GitHub itself), backups, restore:
+- Updates (DMS installs new releases from GitHub itself), backups, the sidecar
+  file kept next to each document on the NAS, restore:
   [docs/operations.md](docs/operations.md)
 - The API, for the wiki and other programs: [docs/api.md](docs/api.md)
 

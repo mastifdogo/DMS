@@ -476,6 +476,48 @@ def cmd_update(args) -> int:
     return 1
 
 
+def cmd_sidecars(args) -> int:
+    """Write the sidecar files, or bring the database up to date from them."""
+    from . import sidecar
+
+    settings = get_settings()
+    status = storage.check_data(settings)
+    if not status.ok:
+        print(f"NAS unavailable: {status.reason}", file=sys.stderr)
+        return 1
+    db.migrate(settings.db_path)
+    conn = db.connect(settings.db_path)
+    try:
+        if args.action == "write":
+            total = 0
+            while True:
+                written = sidecar.write_due(conn, settings, limit=500, everything=False)
+                total += written
+                if written < 500:
+                    break
+            print(f"wrote {total} sidecar file(s); {sidecar.due(conn)} still due")
+            return 0
+        report = sidecar.restore(conn, settings, dry_run=args.dry_run)
+    finally:
+        conn.close()
+    would = "would be " if args.dry_run else ""
+    for label in report.added:
+        print(f"{would}added: {label}")
+    for label in report.updated:
+        print(f"{would}updated: {label}")
+    for line in report.skipped:
+        print(f"skipped: {line}", file=sys.stderr)
+    print(f"{len(report.added)} {would}added, {len(report.updated)} {would}updated, {report.unchanged} already "
+          f"up to date, {len(report.skipped)} skipped")
+    if report.no_sidecar:
+        print(f"{len(report.no_sidecar)} file(s) in originals have no sidecar and are not in the database "
+              "(they arrived just before the container was lost). To have them processed, copy them into "
+              "the consume folder:")
+        for relative in report.no_sidecar[:50]:
+            print(f"  {settings.data_dir / relative}")
+    return 1 if report.skipped else 0
+
+
 def cmd_openapi(args) -> int:
     """The API's description, as attached to each release."""
     import json
@@ -552,6 +594,13 @@ def cmd_doctor(args) -> int:
         report("ok" if check == "ok" else "FAIL", f"database {settings.db_path}", f"{check}, schema {version}")
         documents = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
         report("ok", "documents", str(documents))
+        if version >= 5:
+            from . import sidecar
+
+            waiting = sidecar.due(conn)
+            report("ok" if waiting == 0 else "warn", "sidecar files on the NAS",
+                   "up to date" if waiting == 0 else
+                   f"{waiting} document(s) not written yet; the worker writes them when the NAS is there")
         if auth.user_count(conn) == 0 and settings.auth_enabled:
             report("warn", "login", "no login exists yet: run `docwiki create-admin`")
         conn.close()
@@ -726,6 +775,12 @@ def main(argv: list[str] | None = None) -> int:
     motd.set_defaults(func=cmd_motd)
 
     sub.add_parser("openapi", help="print the API's OpenAPI description").set_defaults(func=cmd_openapi)
+
+    sidecars = sub.add_parser("sidecars", help="write: the per-document files on the NAS | restore: read them "
+                                               "back after restoring a database backup")
+    sidecars.add_argument("action", choices=["write", "restore"])
+    sidecars.add_argument("--dry-run", action="store_true", help="restore: only say what would change")
+    sidecars.set_defaults(func=cmd_sidecars)
 
     update = sub.add_parser("update", help="install the newest release from GitHub, if there is one")
     update.add_argument("--auto", choices=["on", "off"], help="switch daily automatic updates on or off instead")
