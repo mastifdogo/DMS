@@ -17,6 +17,10 @@ The wiki itself is a separate program in a container of its own. It reads and
 changes documents, asks questions and requests summary pages through the API:
 see [docs/api.md](docs/api.md).
 
+For building such a program with Claude, the repository carries a skill:
+`skills/docwiki-api/` (instructions, the API reference and a small Python
+client with no dependencies).
+
 ## Run it locally
 
 Needs Python 3.11+ and, on Debian/Ubuntu:

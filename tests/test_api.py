@@ -309,3 +309,11 @@ def test_citations_render_as_links_and_html_is_shown_as_text(env, conn):
     assert 'class="cite missing"' in html and "[[Garage]]" in html
     assert "<script" not in html and "<b>" not in html and 'href="javascript:' not in html
     assert markup.cited(f"a [[doc:{doc_id}]] b [[doc:7]]\n\n    [[doc:8]]\n\n`[[doc:9]]`") == [doc_id, 7]
+
+
+# ---- the skill for programs that use the API ----------------------------------------
+
+def test_skill_reference_is_the_api_document():
+    root = FIXTURES.parent.parent
+    assert (root / "skills/docwiki-api/references/api.md").read_text() == (root / "docs/api.md").read_text(), \
+        "docs/api.md changed: copy it to skills/docwiki-api/references/api.md"
