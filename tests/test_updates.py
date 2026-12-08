@@ -7,8 +7,8 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from docwiki import cli, updates
-from docwiki.web.app import create_app
+from dms import cli, updates
+from dms.web.app import create_app
 
 
 @pytest.fixture

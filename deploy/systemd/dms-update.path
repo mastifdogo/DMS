@@ -1,0 +1,11 @@
+# /etc/systemd/system/dms-update.path: starts the updater the moment the
+# app writes its request file ("Check now" on the Updates page, or first boot).
+[Unit]
+Description=Run a dms update check when the app asks for one
+
+[Path]
+PathExists=/var/lib/dms/update-config/run-now
+Unit=dms-update.service
+
+[Install]
+WantedBy=paths.target

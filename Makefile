@@ -16,13 +16,13 @@ release:
 
 # Needs root, mmdebstrap, zstd and Debian's archive keyring.
 template: release
-	deploy/lxc-template/build-lxc-template.sh --version $(VERSION) --release dist/docwiki-$(VERSION)-linux-amd64.tar.gz
+	deploy/lxc-template/build-lxc-template.sh --version $(VERSION) --release dist/dms-$(VERSION)-linux-amd64.tar.gz
 
 check:
-	python3 deploy/lxc-template/check-template.py dist/debian-13-docwiki_$(VERSION)_amd64.tar.zst \
-		--require usr/local/bin/docwiki --require opt/docwiki/venv/bin/uvicorn --require usr/bin/tesseract \
-		--require usr/bin/ocrmypdf --require usr/bin/pdftoppm --require usr/local/sbin/docwiki-update
+	python3 deploy/lxc-template/check-template.py dist/debian-13-dms_$(VERSION)_amd64.tar.zst \
+		--require usr/local/bin/dms --require opt/dms/venv/bin/uvicorn --require usr/bin/tesseract \
+		--require usr/bin/ocrmypdf --require usr/bin/pdftoppm --require usr/local/sbin/dms-update
 
 # Needs root. First boot in a chroot of the built template.
 test-template:
-	deploy/lxc-template/test-firstboot.sh dist/debian-13-docwiki_$(VERSION)_amd64.tar.zst
+	deploy/lxc-template/test-firstboot.sh dist/debian-13-dms_$(VERSION)_amd64.tar.zst

@@ -1,0 +1,38 @@
+# /etc/systemd/system/dms-worker.service
+[Unit]
+Description=DMS worker (consume folder, OCR, Claude, indexing)
+Documentation=https://github.com/mastifdogo/DMS
+Wants=network-online.target
+After=network-online.target
+# No RequiresMountsFor=/data on purpose: the worker waits and retries while
+# the NAS share is missing, and never falls back to the container's disk.
+
+[Service]
+Type=simple
+User=dms
+Group=dms
+Environment=HOME=/var/lib/dms
+WorkingDirectory=/var/lib/dms
+ExecStart=/usr/local/bin/dms worker
+Restart=always
+RestartSec=5
+UMask=0027
+Nice=5
+# A page being OCRed may take a while to stop.
+TimeoutStopSec=60
+
+# OCR of a large scan can use a lot of memory. With this limit a runaway job
+# is killed (and retried) instead of taking the whole container down. Sized
+# for a 2 GB container; raise both together.
+MemoryHigh=1280M
+MemoryMax=1536M
+TasksMax=256
+
+# See dms-web.service for why this is "full" and not "strict".
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

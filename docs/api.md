@@ -4,7 +4,7 @@ DMS keeps the documents; the wiki is a separate program (in a container of
 its own) that reads and changes them through this API. Anything else on your
 network can use it the same way.
 
-- Base address: `https://<docwiki-name>/api/v1` (port 443), for example
+- Base address: `https://<dms-name>/api/v1` (port 443), for example
   `https://dms.lan/api/v1`. Paths, bodies and tokens are the same as in API
   1.0; only the scheme and port changed.
 - Every request needs a token: `Authorization: Bearer <token>`
@@ -25,12 +25,12 @@ container created for itself, so no client trusts it until told to. A client
 needs two things:
 
 1. **The root certificate.** It is public and is served without a token at
-   `http://<docwiki-name>/ca.crt` (plain HTTP, so it can be fetched before
-   anything is trusted) and at `https://<docwiki-name>/ca.crt`. It is a PEM
+   `http://<dms-name>/ca.crt` (plain HTTP, so it can be fetched before
+   anything is trusted) and at `https://<dms-name>/ca.crt`. It is a PEM
    file.
 2. **A check that it is the right one.** Compare its SHA-256 fingerprint
    with the one DMS prints on its own console (in the login message, and
-   from `docwiki doctor`):
+   from `dms doctor`):
 
    ```bash
    openssl x509 -in ca.crt -noout -fingerprint -sha256
@@ -40,12 +40,12 @@ Then have the program trust that file **in addition to** its normal
 certificate store: `curl --cacert ca.crt`, Python
 `ssl.create_default_context().load_verify_locations("ca.crt")`, Node
 `NODE_EXTRA_CA_CERTS=ca.crt`, or install it in the machine's trust store
-(Debian/Ubuntu: copy to `/usr/local/share/ca-certificates/docwiki-root.crt`
+(Debian/Ubuntu: copy to `/usr/local/share/ca-certificates/dms-root.crt`
 and run `update-ca-certificates`). Never turn certificate checking off
 instead.
 
 Use a name the certificate covers: `GET /status` lists them in `tls.names`.
-The owner adds one on the DMS machine with `docwiki tls add-name <name>`.
+The owner adds one on the DMS machine with `dms tls add-name <name>`.
 Connecting by IP address works when that address is in the list.
 
 A rebuilt DMS container has a new root: every client must fetch and
@@ -62,19 +62,19 @@ has already sent its token in clear text.
 Create, list and revoke tokens on the DMS machine:
 
 ```bash
-docwiki api-token create wiki
+dms api-token create wiki
 ```
 
 ```bash
-docwiki api-token create dashboard --read-only
+dms api-token create dashboard --read-only
 ```
 
 ```bash
-docwiki api-token list
+dms api-token list
 ```
 
 ```bash
-docwiki api-token revoke wiki
+dms api-token revoke wiki
 ```
 
 `create` prints the token once; DMS keeps only a hash, so it cannot be

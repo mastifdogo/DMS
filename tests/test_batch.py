@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from docwiki import batch, cli, storage, worker
+from dms import batch, cli, storage, worker
 
 from .conftest import FIXTURES, GOOD_ENRICHMENT, drop, make_document, message
 
@@ -83,7 +83,7 @@ def test_failed_and_invalid_batch_results_are_retried_directly(conn, env, fake_c
 
 
 def test_batch_waits_for_ocr_to_finish_and_for_the_cap(conn, env, fake_claude):
-    from docwiki import jobs
+    from dms import jobs
 
     doc_id = make_document(conn, status="batch_wait")
     job_id = jobs.enqueue(conn, "process", {"document_id": 999})

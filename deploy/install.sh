@@ -3,20 +3,20 @@
 # folder). The LXC template build runs this inside the image; run it yourself
 # for a manual install or to upgrade an existing one:
 #
-#   tar -xzf docwiki-<version>-linux-amd64.tar.gz && cd docwiki-<version>
+#   tar -xzf dms-<version>-linux-amd64.tar.gz && cd dms-<version>
 #   INSTALL_PACKAGES=1 sh deploy/install.sh      # first install: also apt-installs what is needed
-#   docwiki-firstboot                            # first install only: login, keys, database
-#   systemctl restart docwiki-web docwiki-worker docwiki-backup.timer caddy
+#   dms-firstboot                            # first install only: login, keys, database
+#   systemctl restart dms-web dms-worker dms-backup.timer caddy
 #
 # Upgrading an existing install is the same two first lines (INSTALL_PACKAGES=1
 # when the new release needs a new Debian package, as the first HTTPS release
 # does for caddy); it restarts the services itself.
 #
 # It downloads the Python dependencies from PyPI, every one pinned by hash in
-# requirements.lock. It writes no secrets: those are made by docwiki-firstboot.
+# requirements.lock. It writes no secrets: those are made by dms-firstboot.
 set -eu
 
-APP=docwiki
+APP=dms
 APP_UID=${APP_UID:-990} # fixed, so the host can chown the NAS folder to 100000 + this
 PREFIX=/opt/$APP
 STATE_DIR=/var/lib/$APP
@@ -28,9 +28,64 @@ die() { echo "$APP install: ERROR: $*" >&2; exit 1; }
 
 [ "$(id -u)" -eq 0 ] || die "run as root"
 src=$(cd "$(dirname "$0")/.." && pwd)
-for f in docwiki/cli.py prompts requirements.lock deploy/packages.txt deploy/docwiki-firstboot.sh; do
+for f in dms/cli.py prompts requirements.lock deploy/packages.txt deploy/dms-firstboot.sh; do
 	[ -e "$src/$f" ] || die "$src/$f is missing: run this from an unpacked release"
 done
+
+# --- An install from before 0.6.0, under the application's former name ------------
+# Everything it owned is renamed in place, once: the user (same UID, so the
+# NAS folder's ownership still fits), settings, database, folders and units.
+# Documents, logins, tokens and the HTTPS certificate authority are kept.
+# This is the only place that still knows the former name.
+OLD=docwiki
+migrated=no
+if [ "$OLD" != "$APP" ] && { getent passwd "$OLD" >/dev/null || [ -d "/etc/$OLD" ]; } && [ ! -e "$CONF_DIR/$APP.env" ]; then
+	log "renaming the existing install to $APP"
+	migrated=yes
+	if [ -d /run/systemd/system ]; then
+		for unit in web.service worker.service backup.timer update.timer update.path update.service backup.service; do
+			systemctl disable --now "$OLD-$unit" >/dev/null 2>&1 || true
+		done
+		systemctl stop caddy.service >/dev/null 2>&1 || true
+	fi
+	find /etc/systemd/system -name "$OLD-*" -prune -exec rm -rf {} +
+	rm -f "/etc/systemd/system/caddy.service.d/$OLD.conf"
+	rm -f "/usr/local/bin/$OLD" "/usr/local/sbin/$OLD-firstboot" "/usr/local/sbin/$OLD-update"
+	rm -rf "/opt/$OLD" "/var/cache/$OLD-update" "/var/tmp/$OLD"
+	if getent group "$OLD" >/dev/null && ! getent group "$APP" >/dev/null; then groupmod -n "$APP" "$OLD"; fi
+	if getent passwd "$OLD" >/dev/null && ! getent passwd "$APP" >/dev/null; then
+		usermod -l "$APP" -d "$STATE_DIR" -c "DMS" "$OLD"
+	fi
+	if [ -d "/var/lib/$OLD" ] && [ ! -e "$STATE_DIR" ]; then mv "/var/lib/$OLD" "$STATE_DIR"; fi
+	for tail in "" -wal -shm; do
+		if [ -e "$STATE_DIR/$OLD.db$tail" ]; then mv "$STATE_DIR/$OLD.db$tail" "$STATE_DIR/$APP.db$tail"; fi
+	done
+	if [ -d "/etc/$OLD" ] && [ ! -e "$CONF_DIR" ]; then mv "/etc/$OLD" "$CONF_DIR"; fi
+	if [ -f "$CONF_DIR/$OLD.env" ]; then
+		# The settings' names (FORMERNAME_X -> DMS_X) and any path that held the name.
+		old_upper=$(echo "$OLD" | tr '[:lower:]' '[:upper:]')
+		sed -e "s/^${old_upper}_/DMS_/" -e "/^#/ s/$OLD/$APP/g" -e "/^#/ s/$OLD/DMS/Ig" -e "s#/$OLD\\([/.]\\|\$\\)#/$APP\\1#g" -e "s#/$APP/$OLD\\.db#/$APP/$APP.db#g" \
+			"$CONF_DIR/$OLD.env" >"$CONF_DIR/$APP.env.new"
+		chown --reference="$CONF_DIR/$OLD.env" "$CONF_DIR/$APP.env.new"
+		chmod --reference="$CONF_DIR/$OLD.env" "$CONF_DIR/$APP.env.new"
+		mv "$CONF_DIR/$APP.env.new" "$CONF_DIR/$APP.env"
+		rm -f "$CONF_DIR/$OLD.env"
+	fi
+	if [ -d "/etc/caddy/$OLD" ] && [ ! -e "/etc/caddy/$APP" ]; then
+		mv "/etc/caddy/$OLD" "/etc/caddy/$APP"
+		if [ -f "/etc/caddy/$APP/Caddyfile" ]; then sed -i "s#/etc/caddy/$OLD/#/etc/caddy/$APP/#g; /^#/ s/$OLD/$APP/Ig" "/etc/caddy/$APP/Caddyfile"; fi
+	fi
+	for name in admin-password api-token; do
+		if [ -e "/root/$OLD-$name" ]; then mv "/root/$OLD-$name" "/root/$APP-$name"; fi
+	done
+	# Earlier backups on the NAS, so the restore steps find them under one name.
+	if timeout 20 mountpoint -q "$DATA_DIR" 2>/dev/null; then
+		for backup in "$DATA_DIR"/backups/"$OLD"-*.db; do
+			[ -e "$backup" ] || continue
+			timeout 30 runuser -u "$APP" -- mv "$backup" "$DATA_DIR/backups/$APP-${backup##*/"$OLD"-}" || true
+		done
+	fi
+fi
 
 # INSTALL_PACKAGES=1: always. =auto (the updater): only when this release
 # needs a Debian package that is not installed yet, so an ordinary update
@@ -67,14 +122,14 @@ fi
 # --- Code, prompts and the pinned virtualenv -------------------------------------
 log "installing the application to $PREFIX"
 install -d -m 0755 "$PREFIX"
-rm -rf "$PREFIX/docwiki" "$PREFIX/prompts"
-cp -R "$src/docwiki" "$src/prompts" "$PREFIX/"
+rm -rf "$PREFIX/dms" "$PREFIX/prompts"
+cp -R "$src/dms" "$src/prompts" "$PREFIX/"
 install -m 0644 "$src/requirements.lock" "$PREFIX/requirements.lock"
-install -m 0644 "$src/deploy/docwiki.env.example" "$PREFIX/docwiki.env.example"
+install -m 0644 "$src/deploy/dms.env.example" "$PREFIX/dms.env.example"
 # The installed version, as a release tag: the updater compares it with GitHub's.
-echo "v$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$src/docwiki/__init__.py")" >"$PREFIX/VERSION"
-grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+' "$PREFIX/VERSION" || die "could not tell the version from docwiki/__init__.py"
-find "$PREFIX/docwiki" -name __pycache__ -type d -prune -exec rm -rf {} +
+echo "v$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$src/dms/__init__.py")" >"$PREFIX/VERSION"
+grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+' "$PREFIX/VERSION" || die "could not tell the version from dms/__init__.py"
+find "$PREFIX/dms" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 # Rebuilt only when the lock file changed, so an upgrade that only changes
 # code needs no network.
@@ -93,12 +148,12 @@ fi
 site=$("$PREFIX/venv/bin/python" -c 'import sysconfig; print(sysconfig.get_path("purelib"))')
 echo "$PREFIX" >"$site/$APP.pth"
 # Byte-compile now: the service user cannot write next to the code.
-"$PREFIX/venv/bin/python" -m compileall -q "$PREFIX/docwiki"
+"$PREFIX/venv/bin/python" -m compileall -q "$PREFIX/dms"
 chown -R root:root "$PREFIX"
 
 cat >/usr/local/bin/$APP <<WRAPPER
 #!/bin/sh
-exec $PREFIX/venv/bin/python -m docwiki.cli "\$@"
+exec $PREFIX/venv/bin/python -m dms.cli "\$@"
 WRAPPER
 chmod 0755 /usr/local/bin/$APP
 
@@ -110,26 +165,26 @@ install -d -m 0750 -o "$APP" -g "$APP" "$STATE_DIR" "$STATE_DIR/work"
 [ -d "$DATA_DIR" ] || install -d -m 0755 -o root -g root "$DATA_DIR"
 
 # --- First-boot setup and systemd units ---------------------------------------------
-install -m 0755 "$src/deploy/docwiki-firstboot.sh" /usr/local/sbin/docwiki-firstboot
+install -m 0755 "$src/deploy/dms-firstboot.sh" /usr/local/sbin/dms-firstboot
 # The updater: a root program that installs new releases from GitHub. The app
 # only asks for a check (a file in update-config, which it owns) and reads
 # the result (status.json in update-status, which only root writes).
-install -m 0755 "$src/deploy/docwiki-update.sh" /usr/local/sbin/docwiki-update
+install -m 0755 "$src/deploy/dms-update.sh" /usr/local/sbin/dms-update
 install -d -m 0750 -o "$APP" -g "$APP" "$STATE_DIR/update-config"
 install -d -m 0750 -o root -g "$APP" "$STATE_DIR/update-status"
 install -d -m 0700 -o root -g root "/var/cache/$APP-update"
 # Where releases come from. Root's file: the app cannot change it. A fork
-# sets DOCWIKI_UPDATE_REPO when installing; an existing choice is kept.
-if [ -n "${DOCWIKI_UPDATE_REPO:-}" ] || [ ! -s "$CONF_DIR/update-repo" ]; then
-	echo "${DOCWIKI_UPDATE_REPO:-mastifdogo/DMS}" >"$CONF_DIR/update-repo"
+# sets DMS_UPDATE_REPO when installing; an existing choice is kept.
+if [ -n "${DMS_UPDATE_REPO:-}" ] || [ ! -s "$CONF_DIR/update-repo" ]; then
+	echo "${DMS_UPDATE_REPO:-mastifdogo/DMS}" >"$CONF_DIR/update-repo"
 fi
 chown root:"$APP" "$CONF_DIR/update-repo" && chmod 0644 "$CONF_DIR/update-repo"
 
-units="docwiki-firstboot.service docwiki-web.service docwiki-worker.service docwiki-backup.service docwiki-backup.timer docwiki-update.service docwiki-update.timer docwiki-update.path"
+units="dms-firstboot.service dms-web.service dms-worker.service dms-backup.service dms-backup.timer dms-update.service dms-update.timer dms-update.path"
 for unit in $units; do
 	install -m 0644 "$src/deploy/systemd/$unit" "/etc/systemd/system/$unit"
 done
-for unit in docwiki-web docwiki-worker; do
+for unit in dms-web dms-worker; do
 	install -d "/etc/systemd/system/$unit.service.d"
 	install -m 0644 "$src/deploy/systemd/after-firstboot.conf" "/etc/systemd/system/$unit.service.d/firstboot.conf"
 done
@@ -137,12 +192,12 @@ done
 # Caddyfile and the certificate authority are made at first boot, not here:
 # nothing in this script may run caddy.
 install -d /etc/systemd/system/caddy.service.d
-install -m 0644 "$src/deploy/systemd/caddy-docwiki.conf" /etc/systemd/system/caddy.service.d/docwiki.conf
-install -d -m 0755 /etc/caddy/docwiki
+install -m 0644 "$src/deploy/systemd/caddy-dms.conf" /etc/systemd/system/caddy.service.d/dms.conf
+install -d -m 0755 /etc/caddy/dms
 if command -v systemctl >/dev/null 2>&1; then
 	[ -d /run/systemd/system ] && systemctl daemon-reload
-	systemctl enable docwiki-firstboot.service docwiki-web.service docwiki-worker.service docwiki-backup.timer \
-		docwiki-update.timer docwiki-update.path caddy.service >/dev/null 2>&1 ||
+	systemctl enable dms-firstboot.service dms-web.service dms-worker.service dms-backup.timer \
+		dms-update.timer dms-update.path caddy.service >/dev/null 2>&1 ||
 		log "WARNING: could not enable the systemd units"
 fi
 
@@ -153,11 +208,12 @@ if [ -f "$CONF_DIR/provisioned" ]; then
 	# 127.0.0.1 and prints the new address and the root's fingerprint.
 	"/usr/local/bin/$APP" upgrade-tls
 	if [ -d /run/systemd/system ]; then
-		systemctl restart docwiki-web docwiki-worker
+		systemctl restart dms-web dms-worker
+		if [ "$migrated" = yes ]; then systemctl restart caddy.service; "/usr/local/bin/$APP" motd >/dev/null 2>&1 || true; fi
 		# Newly installed timers and the updater's trigger start without a reboot.
-		systemctl start docwiki-backup.timer docwiki-update.timer docwiki-update.path || true
-		log "upgraded and restarted. Check with: docwiki doctor"
+		systemctl start dms-backup.timer dms-update.timer dms-update.path || true
+		log "upgraded and restarted. Check with: dms doctor"
 	fi
 elif [ -d /run/systemd/system ]; then
-	log "new install: now run  docwiki-firstboot && systemctl restart docwiki-web docwiki-worker docwiki-backup.timer caddy"
+	log "new install: now run  dms-firstboot && systemctl restart dms-web dms-worker dms-backup.timer caddy"
 fi

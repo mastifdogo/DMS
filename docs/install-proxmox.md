@@ -51,13 +51,13 @@ Look for `vers=4.2` and `hard` on the `/mnt/pve/nas` line.
 **host**:
 
 ```bash
-mkdir -p /mnt/pve/nas/docwiki
+mkdir -p /mnt/pve/nas/dms
 ```
 
 If you did not choose "map all users" on the NAS:
 
 ```bash
-chown -R 100990:100990 /mnt/pve/nas/docwiki
+chown -R 100990:100990 /mnt/pve/nas/dms
 ```
 
 If files then show as owned by `nobody` although the owner is right on the
@@ -71,14 +71,14 @@ rebuilt for every release, because a new container installs the newest
 DMS release itself at first boot.
 
 ```bash
-wget -O /var/lib/vz/template/cache/debian-13-docwiki_amd64.tar.zst https://github.com/mastifdogo/DMS/releases/download/lxc-template/debian-13-docwiki_amd64.tar.zst
+wget -O /var/lib/vz/template/cache/debian-13-dms_amd64.tar.zst https://github.com/mastifdogo/DMS/releases/download/lxc-template/debian-13-dms_amd64.tar.zst
 ```
 
 Check it against the checksum on
 <https://github.com/mastifdogo/DMS/releases/tag/lxc-template>:
 
 ```bash
-sha256sum /var/lib/vz/template/cache/debian-13-docwiki_amd64.tar.zst
+sha256sum /var/lib/vz/template/cache/debian-13-dms_amd64.tar.zst
 ```
 
 Or in the Proxmox GUI: local → CT Templates → **Download from URL**, with
@@ -91,7 +91,7 @@ it), 2 cores, 2 GB RAM, 16 GB disk. The hostname becomes part of the HTTPS
 certificate: with `--hostname dms` the address will be `https://dms.lan/`.
 
 ```bash
-pct create <ctid> local:vztmpl/debian-13-docwiki_amd64.tar.zst --hostname dms --unprivileged 1 --features nesting=1 --cores 2 --memory 2048 --swap 512 --rootfs local-lvm:16 --net0 name=eth0,bridge=vmbr0,ip=dhcp --password
+pct create <ctid> local:vztmpl/debian-13-dms_amd64.tar.zst --hostname dms --unprivileged 1 --features nesting=1 --cores 2 --memory 2048 --swap 512 --rootfs local-lvm:16 --net0 name=eth0,bridge=vmbr0,ip=dhcp --password
 ```
 
 The password asked for is root's, for the console. The template has none.
@@ -104,7 +104,7 @@ certificate, and other programs are configured with it.
 **host**:
 
 ```bash
-pct set <ctid> -mp0 /mnt/pve/nas/docwiki,mp=/data
+pct set <ctid> -mp0 /mnt/pve/nas/dms,mp=/data
 ```
 
 ```bash
@@ -119,11 +119,11 @@ login, API token, database and HTTPS certificate authority.
 **host**:
 
 ```bash
-pct exec <ctid> -- systemctl status docwiki-firstboot docwiki-web docwiki-worker caddy --no-pager
+pct exec <ctid> -- systemctl status dms-firstboot dms-web dms-worker caddy --no-pager
 ```
 
 ```bash
-pct exec <ctid> -- docwiki doctor
+pct exec <ctid> -- dms doctor
 ```
 
 ```bash
@@ -131,7 +131,7 @@ pct exec <ctid> -- cat /etc/motd
 ```
 
 The last one shows the address, the **root certificate's fingerprint**, and
-where the first password is (`/root/docwiki-admin-password`).
+where the first password is (`/root/dms-admin-password`).
 
 At first boot the container also asks GitHub for the newest DMS release
 and installs it if the template is older, so DMS may restart once in the
@@ -147,12 +147,12 @@ warning. Log in as `admin` with the password from the file; you are asked to
 choose your own at once (4 characters or more). Afterwards, **container**:
 
 ```bash
-rm /root/docwiki-admin-password
+rm /root/dms-admin-password
 ```
 
 If `dms.lan` does not resolve on your network, use the IP address
 (`https://192.168.1.50/`, also in the certificate), or add the name your
-router does give it: `docwiki tls add-name <name>`.
+router does give it: `dms tls add-name <name>`.
 
 ## 9. The Claude API key (optional)
 
@@ -160,22 +160,22 @@ Without a key DMS runs with Tesseract only: search works; summaries,
 handwriting and Ask do not. **container**:
 
 ```bash
-nano /etc/docwiki/docwiki.env
+nano /etc/dms/dms.env
 ```
 
 Put the key after `ANTHROPIC_API_KEY=`, save, then:
 
 ```bash
-systemctl restart docwiki-web docwiki-worker
+systemctl restart dms-web dms-worker
 ```
 
 The key is never written to a log. A monthly spend cap
-(`DOCWIKI_MONTHLY_SPEND_CAP_USD`, default 10) is in the same file.
+(`DMS_MONTHLY_SPEND_CAP_USD`, default 10) is in the same file.
 
 ## 10. A test document
 
 Copy a scan into the `consume` folder on the NAS
-(`/mnt/pve/nas/docwiki/consume` on the host), or use Upload in the web page.
+(`/mnt/pve/nas/dms/consume` on the host), or use Upload in the web page.
 Within a minute or two it appears in Search with its text. The original is
 moved to `originals/YYYY/MM`, a searchable PDF is written to `archive/`.
 
@@ -200,7 +200,7 @@ tailscale up
 ```
 
 ```bash
-docwiki tls add-name "$(tailscale ip -4)"
+dms tls add-name "$(tailscale ip -4)"
 ```
 
 Devices on your tailnet then open `https://dms/` (MagicDNS short name) or
@@ -209,7 +209,7 @@ the `100.x` address. For the full `….ts.net` name see [https.md](https.md).
 ## The wiki and other programs
 
 They use the API at `https://dms.lan/api/v1` with the token in
-`/root/docwiki-api-token` and the root certificate: [api.md](api.md).
+`/root/dms-api-token` and the root certificate: [api.md](api.md).
 
 ## When something is wrong
 
@@ -217,7 +217,7 @@ They use the API at `https://dms.lan/api/v1` with the token in
 |---|---|
 | Console returns to `login:` at once | **host**: `pct enter <ctid>` always works; then `passwd`. |
 | A service failed with `226/NAMESPACE` | Nesting is off. **host**: `pct set <ctid> --features nesting=1`, `pct reboot <ctid>`. |
-| "NAS unavailable" in the web page | **container**: `docwiki doctor` says whether `/data` is missing, not mounted or not writable, with the host command to fix it. Nothing is stored anywhere else meanwhile. |
+| "NAS unavailable" in the web page | **container**: `dms doctor` says whether `/data` is missing, not mounted or not writable, with the host command to fix it. Nothing is stored anywhere else meanwhile. |
 | Browser certificate warning | The root is not installed on that device, or the name is not in the certificate: [https.md](https.md). |
 | Caddy: `bind: permission denied` | [https.md](https.md), last section. |
-| First boot did not finish | **host**: `pct exec <ctid> -- journalctl -u docwiki-firstboot`. It runs again at the next start until it completes. |
+| First boot did not finish | **host**: `pct exec <ctid> -- journalctl -u dms-firstboot`. It runs again at the next start until it completes. |

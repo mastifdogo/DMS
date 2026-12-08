@@ -28,7 +28,7 @@ reach: the container's console in Proxmox. It is shown above the login
 prompt, in the login message, and by:
 
 ```bash
-docwiki doctor
+dms doctor
 ```
 
 It looks like `3B:9F:…:A1` (32 pairs). The same value is on DMS's Status
@@ -40,7 +40,7 @@ proof once the connection is already trusted.
 On the device, open (plain http, on purpose: nothing is trusted yet):
 
 ```
-http://<docwiki-name>/ca.crt
+http://<dms-name>/ca.crt
 ```
 
 This is the only thing DMS serves without HTTPS; every other http
@@ -55,7 +55,7 @@ way; the fingerprint is what tells you it was not.
 ### Windows
 
 ```powershell
-certutil -hashfile docwiki-root.crt SHA256
+certutil -hashfile dms-root.crt SHA256
 ```
 
 Compare (Windows prints it without colons, in lower case). Then double-click
@@ -64,7 +64,7 @@ the following store" → **Trusted Root Certification Authorities**. Or, in an
 administrator PowerShell:
 
 ```powershell
-certutil -addstore -f Root docwiki-root.crt
+certutil -addstore -f Root dms-root.crt
 ```
 
 Chrome and Edge use this store. Firefox has its own: Settings → Privacy &
@@ -74,11 +74,11 @@ Security → Certificates → View Certificates → Authorities → Import, and 
 ### macOS
 
 ```bash
-openssl x509 -in docwiki-root.crt -noout -fingerprint -sha256
+openssl x509 -in dms-root.crt -noout -fingerprint -sha256
 ```
 
 ```bash
-sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain docwiki-root.crt
+sudo security add-trusted-cert -d -r trustRoot -k /Library/Keychains/System.keychain dms-root.crt
 ```
 
 Or open the file (Keychain Access), then open the certificate there → Trust →
@@ -88,11 +88,11 @@ keychain; Firefox as under Windows.
 ### Linux: Debian, Ubuntu
 
 ```bash
-openssl x509 -in docwiki-root.crt -noout -fingerprint -sha256
+openssl x509 -in dms-root.crt -noout -fingerprint -sha256
 ```
 
 ```bash
-sudo cp docwiki-root.crt /usr/local/share/ca-certificates/docwiki-root.crt
+sudo cp dms-root.crt /usr/local/share/ca-certificates/dms-root.crt
 ```
 
 ```bash
@@ -106,7 +106,7 @@ browser's certificate settings (Authorities) as well.
 ### Linux: Fedora
 
 ```bash
-sudo cp docwiki-root.crt /etc/pki/ca-trust/source/anchors/docwiki-root.crt
+sudo cp dms-root.crt /etc/pki/ca-trust/source/anchors/dms-root.crt
 ```
 
 ```bash
@@ -115,7 +115,7 @@ sudo update-ca-trust
 
 ### iPhone and iPad
 
-1. Open `http://<docwiki-name>/ca.crt` in **Safari** and allow the download
+1. Open `http://<dms-name>/ca.crt` in **Safari** and allow the download
    of the profile.
 2. Settings → General → VPN & Device Management → the downloaded profile →
    Install. Its details show the SHA-256 fingerprint: compare it here.
@@ -140,7 +140,7 @@ if its developer allowed user CAs.
 ### Programs: the wiki and other API clients
 
 A program does not need the root installed system-wide. Give it the file and
-point it there: `DOCWIKI_CA=/path/to/docwiki-root.crt` for the bundled Python
+point it there: `DMS_CA=/path/to/dms-root.crt` for the bundled Python
 client, `curl --cacert`, `NODE_EXTRA_CA_CERTS`. See [api.md](api.md). Never
 switch certificate checking off instead.
 
@@ -150,28 +150,28 @@ A certificate is only valid for the names it lists. First boot lists the
 container's hostname, `<hostname>.lan` and its IP address.
 
 ```bash
-docwiki tls names
+dms tls names
 ```
 
 ```bash
-docwiki tls add-name dms.home.arpa
+dms tls add-name dms.home.arpa
 ```
 
 ```bash
-docwiki tls remove-name dms.home.arpa
+dms tls remove-name dms.home.arpa
 ```
 
-Each change rewrites Caddy's configuration (`/etc/caddy/docwiki/Caddyfile`,
+Each change rewrites Caddy's configuration (`/etc/caddy/dms/Caddyfile`,
 never edit it by hand), has Caddy check it, and reloads Caddy. If the check
 fails, nothing changes. The names are kept in `TLS_NAMES` in
-`/etc/docwiki/docwiki.env`.
+`/etc/dms/dms.env`.
 
 - **By IP address.** Works for every address in the list. When the container
   starts with an address that is not listed yet (a new DHCP lease), it is
   added by itself; old addresses stay until you remove them.
 - **Tailscale.** Add the machine's short name (with MagicDNS, the same as its
   hostname, usually already listed) and its `100.x` address:
-  `docwiki tls add-name 100.101.102.103`.
+  `dms tls add-name 100.101.102.103`.
 - **Full Tailscale names (`….ts.net`) are different.** Caddy never signs
   these with DMS's CA. It asks the Tailscale service in the container for
   Tailscale's own, publicly trusted certificate instead. That needs HTTPS
@@ -191,7 +191,7 @@ address it connected to, or failing that for the first name in the list.
 | Intermediate | 7 days | by Caddy, about 2 days before it ends |
 | Site certificate | 12 hours | by Caddy, about 4 hours before it ends |
 
-Devices trust the root, so renewals are invisible. `docwiki doctor` warns
+Devices trust the root, so renewals are invisible. `dms doctor` warns
 when a certificate is closer to its end than it should ever get, which means
 Caddy is not running properly: `journalctl -u caddy`.
 
@@ -240,15 +240,15 @@ pct exec <new> -- rm -rf /var/lib/caddy/.local/share/caddy/certificates
 ```
 
 ```bash
-pct exec <new> -- docwiki tls sync
+pct exec <new> -- dms tls sync
 ```
 
 ```bash
 pct exec <new> -- systemctl start caddy
 ```
 
-Then compare: `pct exec <old> -- docwiki doctor` and
-`pct exec <new> -- docwiki doctor` must show the same root SHA-256, and a
+Then compare: `pct exec <old> -- dms doctor` and
+`pct exec <new> -- dms doctor` must show the same root SHA-256, and a
 device that trusted the old container must open the new one without a
 warning. Destroy the old container afterwards: two containers with the same
 key is one more place to steal it from.
@@ -268,7 +268,7 @@ CAP_NET_BIND_SERVICE`), and the container must have **nesting** on. If
    container:
 
    ```bash
-   echo 'net.ipv4.ip_unprivileged_port_start=0' > /etc/sysctl.d/90-docwiki-ports.conf
+   echo 'net.ipv4.ip_unprivileged_port_start=0' > /etc/sysctl.d/90-dms-ports.conf
    ```
 
    ```bash

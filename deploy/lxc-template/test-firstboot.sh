@@ -2,7 +2,7 @@
 # Runs first boot inside a chroot of a built template and checks the result.
 # Not a boot test (no systemd, no Proxmox), but it runs the image's own
 # binaries as the image's own users.
-#   sudo deploy/lxc-template/test-firstboot.sh dist/debian-13-docwiki_<version>_amd64.tar.zst
+#   sudo deploy/lxc-template/test-firstboot.sh dist/debian-13-dms_<version>_amd64.tar.zst
 set -euo pipefail
 template=${1:?usage: $0 TEMPLATE.tar.zst}
 [ "$(id -u)" -eq 0 ] || { echo "run as root" >&2; exit 1; }
@@ -13,8 +13,8 @@ nas=$work/nas
 started=0
 cleanup() {
 	if [ "$started" = 1 ]; then
-		pkill -f "caddy run --config /etc/caddy/docwiki/Caddyfile" 2>/dev/null || true
-		pkill -f "docwiki.cli web" 2>/dev/null || true
+		pkill -f "caddy run --config /etc/caddy/dms/Caddyfile" 2>/dev/null || true
+		pkill -f "dms.cli web" 2>/dev/null || true
 		sleep 1
 	fi
 	pkill -f "$root" 2>/dev/null || true
@@ -41,45 +41,45 @@ mount --bind /dev "$root/dev"
 ok "no Caddy certificate authority in the image before first boot"
 
 # The updater is installed, has asked for nothing yet, and knows its version.
-[ -x "$root/usr/local/sbin/docwiki-update" ] || fail "no updater in the image"
-grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+' "$root/opt/docwiki/VERSION" || fail "no /opt/docwiki/VERSION"
-[ "$(cat "$root/etc/docwiki/update-repo")" = mastifdogo/DMS ] || fail "wrong /etc/docwiki/update-repo"
-[ "$(stat -c '%a %u' "$root/etc/docwiki/update-repo")" = "644 0" ] || fail "update-repo must be root's and not writable by others"
-[ -z "$(find "$root/var/lib/docwiki/update-config" "$root/var/lib/docwiki/update-status" -mindepth 1)" ] || fail "the image carries an update request or status"
-[ "$(stat -c '%a %u:%g' "$root/var/lib/docwiki/update-config")" = "750 990:990" ] || fail "update-config is not the service user's"
-[ "$(stat -c '%a %u:%g' "$root/var/lib/docwiki/update-status")" = "750 0:990" ] || fail "update-status must be writable by root only"
-[ "$(stat -c '%a %u' "$root/var/cache/docwiki-update")" = "700 0" ] || fail "the update cache is not root-only"
-for unit in docwiki-update.timer docwiki-update.path; do
+[ -x "$root/usr/local/sbin/dms-update" ] || fail "no updater in the image"
+grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+' "$root/opt/dms/VERSION" || fail "no /opt/dms/VERSION"
+[ "$(cat "$root/etc/dms/update-repo")" = mastifdogo/DMS ] || fail "wrong /etc/dms/update-repo"
+[ "$(stat -c '%a %u' "$root/etc/dms/update-repo")" = "644 0" ] || fail "update-repo must be root's and not writable by others"
+[ -z "$(find "$root/var/lib/dms/update-config" "$root/var/lib/dms/update-status" -mindepth 1)" ] || fail "the image carries an update request or status"
+[ "$(stat -c '%a %u:%g' "$root/var/lib/dms/update-config")" = "750 990:990" ] || fail "update-config is not the service user's"
+[ "$(stat -c '%a %u:%g' "$root/var/lib/dms/update-status")" = "750 0:990" ] || fail "update-status must be writable by root only"
+[ "$(stat -c '%a %u' "$root/var/cache/dms-update")" = "700 0" ] || fail "the update cache is not root-only"
+for unit in dms-update.timer dms-update.path; do
 	[ -n "$(find "$root/etc/systemd/system" -type l -name "$unit")" ] || fail "$unit is not enabled"
 done
-if in_root runuser -u docwiki -- sh -c 'echo x >/var/lib/docwiki/update-status/status.json || echo x >/etc/docwiki/update-repo || echo x >/usr/local/sbin/docwiki-update' 2>/dev/null; then
+if in_root runuser -u dms -- sh -c 'echo x >/var/lib/dms/update-status/status.json || echo x >/etc/dms/update-repo || echo x >/usr/local/sbin/dms-update' 2>/dev/null; then
 	fail "the service user can write the updater's status, repository or program"
 fi
-ok "updater installed: version $(cat "$root/opt/docwiki/VERSION"), units enabled, nothing asked for in the image"
+ok "updater installed: version $(cat "$root/opt/dms/VERSION"), units enabled, nothing asked for in the image"
 
 # 1. No NAS folder mounted: setup finishes, warns, and writes nothing to /data.
-out=$(in_root /usr/local/sbin/docwiki-firstboot 2>&1) || fail "first boot failed without /data: $out"
+out=$(in_root /usr/local/sbin/dms-firstboot 2>&1) || fail "first boot failed without /data: $out"
 grep -q "pct set <ctid> -mp0" <<<"$out" || fail "no host command in the warning: $out"
 [ -z "$(ls -A "$root/data")" ] || fail "something was written to /data although it is not a mount"
-[ -f "$root/etc/docwiki/provisioned" ] || fail "no state file"
-[ "$(stat -c '%a %U:%G' "$root/etc/docwiki/docwiki.env")" = "640 root:docwiki" ] ||
-	[ "$(stat -c '%a %u:%g' "$root/etc/docwiki/docwiki.env")" = "640 0:990" ] || fail "wrong mode or owner on docwiki.env"
-grep -q '^ANTHROPIC_API_KEY=$' "$root/etc/docwiki/docwiki.env" || fail "ANTHROPIC_API_KEY is not empty"
-grep -Eq '^DOCWIKI_SECRET_KEY=.{32,}$' "$root/etc/docwiki/docwiki.env" || fail "no secret key"
-for f in root/docwiki-admin-password root/docwiki-api-token; do
+[ -f "$root/etc/dms/provisioned" ] || fail "no state file"
+[ "$(stat -c '%a %U:%G' "$root/etc/dms/dms.env")" = "640 root:dms" ] ||
+	[ "$(stat -c '%a %u:%g' "$root/etc/dms/dms.env")" = "640 0:990" ] || fail "wrong mode or owner on dms.env"
+grep -q '^ANTHROPIC_API_KEY=$' "$root/etc/dms/dms.env" || fail "ANTHROPIC_API_KEY is not empty"
+grep -Eq '^DMS_SECRET_KEY=.{32,}$' "$root/etc/dms/dms.env" || fail "no secret key"
+for f in root/dms-admin-password root/dms-api-token; do
 	[ "$(stat -c '%a %u' "$root/$f")" = "600 0" ] || fail "/$f is not root-only"
 done
-[ "$(stat -c '%u' "$root/var/lib/docwiki/docwiki.db")" = 990 ] || fail "the database is not owned by docwiki"
+[ "$(stat -c '%u' "$root/var/lib/dms/dms.db")" = 990 ] || fail "the database is not owned by dms"
 ls "$root"/etc/ssh/ssh_host_*_key >/dev/null || fail "no SSH host keys"
-grep -q "docwiki-admin-password" "$root/etc/motd" || fail "motd does not say where the login is"
+grep -q "dms-admin-password" "$root/etc/motd" || fail "motd does not say where the login is"
 ok "first boot without /data: warns, provisions, writes nothing to /data"
-[ -e "$root/var/lib/docwiki/update-config/run-now" ] || fail "first boot did not ask the updater for the newest release"
-[ "$(stat -c '%u' "$root/var/lib/docwiki/update-status/.fresh")" = 0 ] || fail "first boot did not leave the root-owned fresh mark"
-[ "$(stat -c '%u' "$root/var/lib/docwiki/update-config/run-now")" = 990 ] || fail "run-now is not the service user's"
-rm -f "$root/var/lib/docwiki/update-config/run-now"
-in_root docwiki update --auto on >/dev/null && [ "$(cat "$root/var/lib/docwiki/update-config/auto")" = on ] || fail "docwiki update --auto on"
-in_root docwiki update --auto off >/dev/null && [ ! -e "$root/var/lib/docwiki/update-config/auto" ] || fail "docwiki update --auto off"
-ok "first boot asks the updater for the newest release; docwiki update --auto switches it"
+[ -e "$root/var/lib/dms/update-config/run-now" ] || fail "first boot did not ask the updater for the newest release"
+[ "$(stat -c '%u' "$root/var/lib/dms/update-status/.fresh")" = 0 ] || fail "first boot did not leave the root-owned fresh mark"
+[ "$(stat -c '%u' "$root/var/lib/dms/update-config/run-now")" = 990 ] || fail "run-now is not the service user's"
+rm -f "$root/var/lib/dms/update-config/run-now"
+in_root dms update --auto on >/dev/null && [ "$(cat "$root/var/lib/dms/update-config/auto")" = on ] || fail "dms update --auto on"
+in_root dms update --auto off >/dev/null && [ ! -e "$root/var/lib/dms/update-config/auto" ] || fail "dms update --auto off"
+ok "first boot asks the updater for the newest release; dms update --auto switches it"
 
 # HTTPS: the CA exists now, made in this "container"; the Caddyfile is valid.
 pki=$root/var/lib/caddy/.local/share/caddy/pki/authorities/local
@@ -87,40 +87,40 @@ for f in root.crt root.key intermediate.crt intermediate.key; do [ -s "$pki/$f" 
 [ "$(stat -c '%a' "$pki/root.key")" = 600 ] || fail "root.key is not mode 600"
 [ "$(in_root stat -c '%U' /var/lib/caddy/.local/share/caddy/pki/authorities/local/root.key)" = caddy ] || fail "root.key is not owned by caddy"
 [ ! -e "$root/root/.local/share/caddy" ] || fail "a second CA was created under /root"
-cmp -s "$pki/root.crt" "$root/etc/caddy/docwiki/root.crt" || fail "/etc/caddy/docwiki/root.crt is not the root"
-in_root env HOME=/var/lib/caddy runuser -u caddy -- caddy validate --config /etc/caddy/docwiki/Caddyfile --adapter caddyfile >/dev/null 2>&1 ||
+cmp -s "$pki/root.crt" "$root/etc/caddy/dms/root.crt" || fail "/etc/caddy/dms/root.crt is not the root"
+in_root env HOME=/var/lib/caddy runuser -u caddy -- caddy validate --config /etc/caddy/dms/Caddyfile --adapter caddyfile >/dev/null 2>&1 ||
 	fail "caddy validate fails on the generated Caddyfile"
-fp=$(in_root openssl x509 -in /etc/caddy/docwiki/root.crt -noout -fingerprint -sha256 | cut -d= -f2)
+fp=$(in_root openssl x509 -in /etc/caddy/dms/root.crt -noout -fingerprint -sha256 | cut -d= -f2)
 [ "$(echo "$fp" | tr -cd ':' | wc -c)" = 31 ] || fail "no SHA-256 fingerprint for the root"
 grep -qF "$fp" "$root/etc/motd" || fail "the fingerprint is not in /etc/motd"
 grep -qF "$fp" "$root/etc/issue" || fail "the fingerprint is not in /etc/issue"
-names=$(sed -n 's/^TLS_NAMES=//p' "$root/etc/docwiki/docwiki.env")
+names=$(sed -n 's/^TLS_NAMES=//p' "$root/etc/dms/dms.env")
 [ -n "$names" ] || fail "TLS_NAMES was not filled in"
 first=${names%%,*}
-grep -q "default_sni $first" "$root/etc/caddy/docwiki/Caddyfile" || fail "default_sni is not the first name"
-if grep -q '^DOCWIKI_HOST=' "$root/etc/docwiki/docwiki.env"; then fail "the env file still has DOCWIKI_HOST"; fi
+grep -q "default_sni $first" "$root/etc/caddy/dms/Caddyfile" || fail "default_sni is not the first name"
+if grep -q '^DMS_HOST=' "$root/etc/dms/dms.env"; then fail "the env file still has DMS_HOST"; fi
 ok "first boot created the CA (root $fp), TLS_NAMES=$names, and a Caddyfile that validates"
-in_root docwiki tls add-name extra-name.lan >/dev/null || fail "tls add-name"
-grep -q "extra-name.lan" "$root/etc/caddy/docwiki/Caddyfile" || fail "add-name did not reach the Caddyfile"
-if in_root docwiki tls add-name 'http://bad' >/dev/null 2>&1; then fail "a bad name was accepted"; fi
-in_root docwiki tls remove-name extra-name.lan >/dev/null || fail "tls remove-name"
-[ "$(sed -n 's/^TLS_NAMES=//p' "$root/etc/docwiki/docwiki.env")" = "$names" ] || fail "names differ after add and remove"
-[ "$(stat -c '%a %u:%g' "$root/etc/docwiki/docwiki.env")" = "640 0:990" ] || fail "docwiki.env changed mode or owner"
-ok "docwiki tls add-name / remove-name rewrite and validate the Caddyfile"
-in_root /usr/local/sbin/docwiki-firstboot | grep -q "already provisioned" || fail "second run did not stop at the state file"
-if in_root /usr/local/bin/docwiki doctor >"$work/doctor" 2>&1; then fail "doctor passed although /data is not mounted"; fi
+in_root dms tls add-name extra-name.lan >/dev/null || fail "tls add-name"
+grep -q "extra-name.lan" "$root/etc/caddy/dms/Caddyfile" || fail "add-name did not reach the Caddyfile"
+if in_root dms tls add-name 'http://bad' >/dev/null 2>&1; then fail "a bad name was accepted"; fi
+in_root dms tls remove-name extra-name.lan >/dev/null || fail "tls remove-name"
+[ "$(sed -n 's/^TLS_NAMES=//p' "$root/etc/dms/dms.env")" = "$names" ] || fail "names differ after add and remove"
+[ "$(stat -c '%a %u:%g' "$root/etc/dms/dms.env")" = "640 0:990" ] || fail "dms.env changed mode or owner"
+ok "dms tls add-name / remove-name rewrite and validate the Caddyfile"
+in_root /usr/local/sbin/dms-firstboot | grep -q "already provisioned" || fail "second run did not stop at the state file"
+if in_root /usr/local/bin/dms doctor >"$work/doctor" 2>&1; then fail "doctor passed although /data is not mounted"; fi
 grep -q "FAIL.*/data is a mount" "$work/doctor" || fail "doctor did not report the missing mount"
 ok "second run is a no-op; doctor reports the missing mount"
 
 # 2. The NAS folder arrives, owned by the service user: a document goes through.
 chown 990:990 "$nas"
 mount --bind "$nas" "$root/data"
-in_root /usr/local/bin/docwiki doctor >"$work/doctor" 2>&1 || true
+in_root /usr/local/bin/dms doctor >"$work/doctor" 2>&1 || true
 if grep "FAIL" "$work/doctor" | grep -qv "https on port 443"; then cat "$work/doctor"; fail "doctor fails with /data mounted and writable"; fi
 ok "doctor: nothing wrong once /data is mounted and writable (Caddy is not running yet)"
-in_root runuser -u docwiki -- sh -c 'cd /tmp && docwiki selftest' >/dev/null || fail "selftest"
-in_root /usr/local/bin/docwiki worker --once >/dev/null || fail "worker --once"
-in_root runuser -u docwiki -- /opt/docwiki/venv/bin/python -c '
+in_root runuser -u dms -- sh -c 'cd /tmp && dms selftest' >/dev/null || fail "selftest"
+in_root /usr/local/bin/dms worker --once >/dev/null || fail "worker --once"
+in_root runuser -u dms -- /opt/dms/venv/bin/python -c '
 from PIL import Image, ImageDraw, ImageFont
 image = Image.new("RGB", (1700, 400), "white")
 ImageDraw.Draw(image).text((80, 120), "Water bill reference 77120", fill="black", font=ImageFont.load_default(size=56))
@@ -128,8 +128,8 @@ image.save("/data/consume/bill.png", dpi=(300, 300))'
 # The worker takes a file only once it has stopped changing, so poll a few times.
 found=0
 for _ in $(seq 1 20); do
-	in_root /usr/local/bin/docwiki worker --once >/dev/null || fail "worker --once with a document"
-	found=$(in_root runuser -u docwiki -- sqlite3 /var/lib/docwiki/docwiki.db "SELECT COUNT(*) FROM documents_fts WHERE documents_fts MATCH '77120'")
+	in_root /usr/local/bin/dms worker --once >/dev/null || fail "worker --once with a document"
+	found=$(in_root runuser -u dms -- sqlite3 /var/lib/dms/dms.db "SELECT COUNT(*) FROM documents_fts WHERE documents_fts MATCH '77120'")
 	[ "$found" = 1 ] && break
 	sleep 3
 done
@@ -141,7 +141,7 @@ side=$(find "$nas/originals" -name 'bill.png.dms.json' | head -n1)
 [ -n "$side" ] || fail "no sidecar file next to the original"
 grep -q '"dms_sidecar": 1' "$side" && grep -q "77120" "$side" || fail "the sidecar does not hold the document's text"
 [ "$(stat -c '%u' "$side")" = 990 ] || fail "the sidecar is not the service user's"
-in_root /usr/local/bin/docwiki sidecars restore --dry-run | grep -q "1 already up to date" || fail "sidecars restore --dry-run"
+in_root /usr/local/bin/dms sidecars restore --dry-run | grep -q "1 already up to date" || fail "sidecars restore --dry-run"
 ok "its details and text are in a sidecar file next to the original on the NAS"
 
 # 3. Through Caddy, run the way its unit runs it: as the caddy user, with the
@@ -151,12 +151,12 @@ if (exec 3<>/dev/tcp/127.0.0.1/80) 2>/dev/null || (exec 3<>/dev/tcp/127.0.0.1/44
 else
 	started=1
 	clean="env -i PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin LANG=C.UTF-8"
-	(cd / && chroot "$root" runuser -u docwiki -- $clean HOME=/var/lib/docwiki /usr/local/bin/docwiki web >"$work/web.log" 2>&1 &)
+	(cd / && chroot "$root" runuser -u dms -- $clean HOME=/var/lib/dms /usr/local/bin/dms web >"$work/web.log" 2>&1 &)
 	(cd / && chroot "$root" $clean HOME=/var/lib/caddy setpriv --reuid caddy --regid caddy --init-groups \
 		--inh-caps=-all,+net_bind_service --ambient-caps=-all,+net_bind_service --bounding-set=-all,+net_bind_service \
-		caddy run --config /etc/caddy/docwiki/Caddyfile >"$work/caddy.log" 2>&1 &)
-	token=$(cat "$root/root/docwiki-api-token")
-	ca=$root/etc/caddy/docwiki/root.crt
+		caddy run --config /etc/caddy/dms/Caddyfile >"$work/caddy.log" 2>&1 &)
+	token=$(cat "$root/root/dms-api-token")
+	ca=$root/etc/caddy/dms/root.crt
 	# No proxy and no certificate settings from this machine's environment.
 	call() { env -u http_proxy -u https_proxy -u HTTP_PROXY -u HTTPS_PROXY -u CURL_CA_BUNDLE -u SSL_CERT_FILE NO_PROXY='*' curl -sS --max-time 20 "$@"; }
 	up=0
@@ -196,15 +196,15 @@ else
 		if (exec 3<>"/dev/tcp/$address/8080") 2>/dev/null; then fail "the app answers on $address:8080; it must be on 127.0.0.1 only"; fi
 		ok "port 8080 is closed on $address; open on 127.0.0.1 only"
 	fi
-	in_root /usr/local/bin/docwiki doctor >"$work/doctor" 2>&1 || { cat "$work/doctor"; fail "doctor fails with everything running"; }
+	in_root /usr/local/bin/dms doctor >"$work/doctor" 2>&1 || { cat "$work/doctor"; fail "doctor fails with everything running"; }
 	grep -q "ok.*certificate valid until" "$work/doctor" || fail "doctor did not check the served certificate"
 	ok "doctor passes with Caddy running (certificate dates, key permissions, port 8080)"
-	pkill -f "caddy run --config /etc/caddy/docwiki/Caddyfile" || true
-	pkill -f "docwiki.cli web" || true
+	pkill -f "caddy run --config /etc/caddy/dms/Caddyfile" || true
+	pkill -f "dms.cli web" || true
 	started=0
 fi
 
-in_root /usr/local/bin/docwiki backup >/dev/null || fail "backup"
-ls "$nas"/backups/docwiki-*.db >/dev/null || fail "no backup file"
+in_root /usr/local/bin/dms backup >/dev/null || fail "backup"
+ls "$nas"/backups/dms-*.db >/dev/null || fail "no backup file"
 ok "backup written to /data/backups"
 echo "first-boot test passed (not a boot test: systemd and Proxmox are not involved)"

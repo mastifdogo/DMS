@@ -10,7 +10,7 @@ import anthropic
 import httpx2
 import pytest
 
-from docwiki import claude, claude_steps, cli, config, db, enrich, escalate, index, ingest, jobs, prompts, spend, worker
+from dms import claude, claude_steps, cli, config, db, enrich, escalate, index, ingest, jobs, prompts, spend, worker
 
 from .conftest import API_KEY, GOOD_ENRICHMENT, make_document, message
 
@@ -124,7 +124,7 @@ def test_refusal_goes_to_review(conn, env, fake_claude):
 
 
 def test_long_document_is_cut_at_a_page_and_says_so(conn, env, fake_claude, monkeypatch):
-    monkeypatch.setenv("DOCWIKI_ENRICH_MAX_CHARS", "60")
+    monkeypatch.setenv("DMS_ENRICH_MAX_CHARS", "60")
     config.reset_settings()
     doc_id = make_document(conn, pages=((95.0, "first page " * 4), (95.0, "second page " * 4), (95.0, "third")))
     claude_steps.run_document(conn, doc_id)
@@ -165,7 +165,7 @@ def test_only_low_confidence_and_handwritten_pages_are_sent_as_images(conn, env,
 
 
 def test_threshold_is_configurable(conn, env, fake_claude, monkeypatch):
-    monkeypatch.setenv("DOCWIKI_CONFIDENCE_THRESHOLD", "90")
+    monkeypatch.setenv("DMS_CONFIDENCE_THRESHOLD", "90")
     config.reset_settings()
     doc_id = make_document(conn, pages=((85.0, "fairly clean"),))
     claude_steps.run_document(conn, doc_id)
@@ -209,7 +209,7 @@ def test_local_only_is_never_sent(conn, env, fake_claude):
 
 
 def test_local_only_is_respected_by_every_route_in(conn, env, fake_claude, client):
-    from docwiki import batch
+    from dms import batch
 
     doc_id = make_document(conn, pages=((30.0, "private"),), local_only=True, status="batch_wait")
     batch.submit(conn)                                            # batch import
@@ -292,14 +292,14 @@ def test_raising_the_cap_resumes_waiting_documents(conn, env, fake_claude, monke
     claude_steps.run_document(conn, doc_id)
     assert doc_row(conn, doc_id)["enrich_status"] == "paused_cap"
 
-    monkeypatch.setenv("DOCWIKI_MONTHLY_SPEND_CAP_USD", "25")
+    monkeypatch.setenv("DMS_MONTHLY_SPEND_CAP_USD", "25")
     config.reset_settings()
     worker.run_once(conn, config.get_settings())
     assert doc_row(conn, doc_id)["enrich_status"] == "done" and len(fake_claude.calls) == 1
 
 
 def test_cap_reached_halfway_through_a_document_stops_it_there(conn, env, fake_claude, monkeypatch):
-    monkeypatch.setenv("DOCWIKI_MONTHLY_SPEND_CAP_USD", "0.004")   # one transcription costs $0.0054
+    monkeypatch.setenv("DMS_MONTHLY_SPEND_CAP_USD", "0.004")   # one transcription costs $0.0054
     config.reset_settings()
     doc_id = make_document(conn, pages=((30.0, "one"), (30.0, "two")))
     assert claude_steps.run_document(conn, doc_id, config.get_settings()) == "paused_cap"
@@ -324,7 +324,7 @@ def test_cost_rules():
 
 
 def test_price_overrides(env, monkeypatch):
-    monkeypatch.setenv("DOCWIKI_PRICE_OVERRIDES", "some-future-model=1/2, broken")
+    monkeypatch.setenv("DMS_PRICE_OVERRIDES", "some-future-model=1/2, broken")
     config.reset_settings()
     assert spend.cost_usd("some-future-model", input_tokens=1_000_000, output_tokens=1_000_000) == pytest.approx(3.0)
 
@@ -393,7 +393,7 @@ def test_prompts_are_versioned_files(env, tmp_path, monkeypatch):
     (tmp_path / "enrich.v1.md").write_text("old")
     (tmp_path / "enrich.v12.md").write_text("new")
     (tmp_path / "enrich.v2.md").write_text("middle")
-    monkeypatch.setenv("DOCWIKI_PROMPTS_DIR", str(tmp_path))
+    monkeypatch.setenv("DMS_PROMPTS_DIR", str(tmp_path))
     config.reset_settings()
     prompt = prompts.load("enrich")
     assert (prompt.version, prompt.text, prompt.label) == (12, "new", "enrich.v12")

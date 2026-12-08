@@ -74,7 +74,7 @@ jobs:
         run: |
           sudo deploy/lxc-template/build-lxc-template.sh \
             --suite "$SUITE" --version "$VERSION" \
-            --release "dist/docwiki-$VERSION-linux-amd64.tar.gz"
+            --release "dist/dms-$VERSION-linux-amd64.tar.gz"
           sudo chown -R "$(id -u):$(id -g)" dist
 
       - name: Check the template
@@ -83,4 +83,4 @@ jobs:
       - name: First boot in a chroot of the template
         # Creates the certificate authority, runs Caddy as its own user on
         # ports 80 and 443, calls the API over https, puts a document through.
-        run: sudo deploy/lxc-template/test-firstboot.sh "dist/debian-13-docwiki_${VERSION}_amd64.tar.zst"
+        run: sudo deploy/lxc-template/test-firstboot.sh "dist/debian-13-dms_${VERSION}_amd64.tar.zst"

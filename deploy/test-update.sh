@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests deploy/docwiki-update.sh without a container: a copy of it with its
+# Tests deploy/dms-update.sh without a container: a copy of it with its
 # paths pointed at a scratch folder, a pretend github.com on localhost serving
 # a release built from this checkout, pretend systemctl and chgrp, and the
 # install step replaced by "write the release's version to VERSION". Needs no
@@ -21,14 +21,14 @@ mkdir -p "$s"/{etc,config,status,cache,lib,bin,fake,site/o/r/releases/download/$
 echo o/r >"$s/etc/update-repo"
 echo v0.0.1 >"$s/lib/VERSION"
 echo old >"$s/lib/marker"
-echo wrapper >"$s/bin/docwiki"
+echo wrapper >"$s/bin/dms"
 
 # The release the pretend GitHub offers: this checkout, as make-release.sh packs it.
-cp -R "$here"/{docwiki,prompts,deploy,docs,README.md,pyproject.toml,requirements.lock,requirements.in} "$s/build/"
+cp -R "$here"/{dms,prompts,deploy,docs,README.md,pyproject.toml,requirements.lock,requirements.in} "$s/build/"
 (cd "$s/build" && sh deploy/make-release.sh $new >/dev/null)
 rel=$s/site/o/r/releases/download/$new
-cp "$s/build/dist/docwiki-$new-linux-amd64.tar.gz" "$rel/"
-(cd "$rel" && sha256sum docwiki-$new-linux-amd64.tar.gz >SHA256SUMS)
+cp "$s/build/dist/dms-$new-linux-amd64.tar.gz" "$rel/"
+(cd "$rel" && sha256sum dms-$new-linux-amd64.tar.gz >SHA256SUMS)
 echo "$new" >"$s/site/latest-tag"
 
 port() { python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'; }
@@ -69,7 +69,7 @@ wait_for "http://127.0.0.1:$health_port/healthz"
 cat >"$s/fake/systemctl" <<FAKE
 #!/bin/sh
 echo "\$*" >>"$s/systemctl.log"
-[ "\$1 \$2" = "start docwiki-backup.service" ] && [ -e "$s/backup-fails" ] && exit 1
+[ "\$1 \$2" = "start dms-backup.service" ] && [ -e "$s/backup-fails" ] && exit 1
 exit 0
 FAKE
 printf '#!/bin/sh\nexit 0\n' >"$s/fake/chgrp"
@@ -77,28 +77,28 @@ cat >"$s/fake-install.sh" <<FAKE
 #!/bin/sh
 # Stands in for deploy/install.sh, and is run from the unpacked release.
 [ "\$INSTALL_PACKAGES" = auto ] || exit 1
-[ "\$DOCWIKI_UPDATE_REPO" = o/r ] || exit 1
+[ "\$DMS_UPDATE_REPO" = o/r ] || exit 1
 [ -e "$s/install-fails" ] && exit 1
-echo "v\$(sed -n 's/^__version__ = "\\(.*\\)"\$/\\1/p' docwiki/__init__.py)" >"$s/lib/VERSION"
+echo "v\$(sed -n 's/^__version__ = "\\(.*\\)"\$/\\1/p' dms/__init__.py)" >"$s/lib/VERSION"
 echo new >"$s/lib/marker"
 FAKE
 chmod +x "$s/fake/systemctl" "$s/fake/chgrp"
 
 sed -e "s#^REPO_FILE=.*#REPO_FILE=$s/etc/update-repo#" -e "s#^CONFIG_DIR=.*#CONFIG_DIR=$s/config#" \
 	-e "s#^STATUS_DIR=.*#STATUS_DIR=$s/status#" -e "s#^CACHE_DIR=.*#CACHE_DIR=$s/cache#" \
-	-e "s#^LIB=.*#LIB=$s/lib#" -e "s#^BIN=.*#BIN=$s/bin/docwiki#" -e "s#^ARCH=.*#ARCH=amd64#" \
+	-e "s#^LIB=.*#LIB=$s/lib#" -e "s#^BIN=.*#BIN=$s/bin/dms#" -e "s#^ARCH=.*#ARCH=amd64#" \
 	-e "s#^HEALTH_URL=.*#HEALTH_URL=http://127.0.0.1:$health_port/healthz#" \
 	-e "s#sh deploy/install.sh#sh $s/fake-install.sh#" \
 	-e 's#while \[ \$i -lt 30 \]#while [ $i -lt 2 ]#' -e 's#^\t\tsleep 2$#\t\tsleep 0.2#' \
-	"$here/deploy/docwiki-update.sh" >"$s/update.sh"
+	"$here/deploy/dms-update.sh" >"$s/update.sh"
 for want in "REPO_FILE=$s" "CONFIG_DIR=$s" "STATUS_DIR=$s" "CACHE_DIR=$s" "LIB=$s" "BIN=$s" "$s/fake-install.sh" "lt 2 ]" "sleep 0.2"; do
 	grep -qF -- "$want" "$s/update.sh" || fail "the test could not point the updater at its scratch folder ($want)"
 done
-if grep -n '/var/lib/docwiki\|/opt/docwiki\|/etc/docwiki\|/usr/local' "$s/update.sh" | grep -v '^[0-9]*:#'; then fail "the copy still names a system path"; fi
+if grep -n '/var/lib/dms\|/opt/dms\|/etc/dms\|/usr/local' "$s/update.sh" | grep -v '^[0-9]*:#'; then fail "the copy still names a system path"; fi
 
 run() { # sets $code; output in $s/out
 	code=0
-	PATH="$s/fake:$PATH" DOCWIKI_UPDATE_GITHUB="http://127.0.0.1:$gh_port" sh "$s/update.sh" >"$s/out" 2>&1 || code=$?
+	PATH="$s/fake:$PATH" DMS_UPDATE_GITHUB="http://127.0.0.1:$gh_port" sh "$s/update.sh" >"$s/out" 2>&1 || code=$?
 }
 state() { python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))[sys.argv[2]])' "$s/status/status.json" "$1"; }
 reset() { echo v0.0.1 >"$s/lib/VERSION"; echo old >"$s/lib/marker"; : >"$s/systemctl.log"; rm -f "$s/status/status.json"; }
@@ -125,8 +125,8 @@ run
 [ ! -e "$s/config/run-now" ] || fail "the request file was not deleted"
 [ "$(cat "$s/lib/VERSION")" = "$new" ] && [ "$(cat "$s/lib/marker")" = new ] || fail "the release was not installed"
 [ "$(state state)" = ok ] && [ "$(state installed)" = "$new" ] && [ "$(state current)" = v0.0.1 ] || fail "wrong status.json: $(cat "$s/status/status.json")"
-[ "$(sed -n 1p "$s/systemctl.log")" = "start docwiki-backup.service" ] || fail "the backup did not run first"
-grep -qx "restart docwiki-web.service docwiki-worker.service" "$s/systemctl.log" || fail "the services were not restarted"
+[ "$(sed -n 1p "$s/systemctl.log")" = "start dms-backup.service" ] || fail "the backup did not run first"
+grep -qx "restart dms-web.service dms-worker.service" "$s/systemctl.log" || fail "the services were not restarted"
 [ "$(cat "$s/cache/previous-lib/VERSION")" = v0.0.1 ] || fail "no copy of the previous version was kept"
 [ -z "$(ls "$s/cache" | grep '^v' || true)" ] || fail "the download was left in the cache"
 ok "run-now: backs up, installs $new, restarts, deletes the request"
@@ -161,7 +161,7 @@ reset
 touch "$s/backup-fails" "$s/status/.fresh" "$s/config/run-now"
 run
 [ "$code" = 0 ] && [ "$(cat "$s/lib/VERSION")" = "$new" ] || fail "a fresh container could not update without a backup"
-grep -q "docwiki-backup" "$s/systemctl.log" && fail "a fresh container's update ran the backup"
+grep -q "dms-backup" "$s/systemctl.log" && fail "a fresh container's update ran the backup"
 [ ! -e "$s/status/.fresh" ] || fail "the fresh mark was not removed"
 reset
 touch "$s/config/run-now"
@@ -229,7 +229,7 @@ ok "an invalid repository is refused"
 reset
 touch "$s/config/run-now"
 code=0
-PATH="$s/fake:$PATH" DOCWIKI_UPDATE_GITHUB="http://127.0.0.1:1" sh "$s/update.sh" >"$s/out" 2>&1 || code=$?
+PATH="$s/fake:$PATH" DMS_UPDATE_GITHUB="http://127.0.0.1:1" sh "$s/update.sh" >"$s/out" 2>&1 || code=$?
 [ "$code" != 0 ] && grep -q "could not be reached" "$s/status/status.json" && [ "$(cat "$s/lib/marker")" = old ] || fail "no clear error when GitHub is unreachable"
 ok "GitHub unreachable: says so, changes nothing"
 

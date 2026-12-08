@@ -1,0 +1,18 @@
+# /etc/systemd/system/dms-firstboot.service: runs once per container.
+[Unit]
+Description=DMS first-boot setup (keys, login, database, /data check)
+Documentation=https://github.com/mastifdogo/DMS
+ConditionPathExists=!/etc/dms/provisioned
+After=local-fs.target
+Before=dms-web.service dms-worker.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/sbin/dms-firstboot
+StandardOutput=journal+console
+StandardError=journal+console
+TimeoutStartSec=5min
+
+[Install]
+WantedBy=multi-user.target

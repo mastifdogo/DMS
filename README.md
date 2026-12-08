@@ -29,7 +29,7 @@ Build the template yourself (as root, on Debian or Ubuntu with `mmdebstrap`,
 `zstd` and `debian-archive-keyring`):
 
 ```sh
-make template VERSION=v0.2.0       # dist/debian-13-docwiki_v0.2.0_amd64.tar.zst
+make template VERSION=v0.2.0       # dist/debian-13-dms_v0.2.0_amd64.tar.zst
 make check VERSION=v0.2.0          # static checks on the image
 make test-template VERSION=v0.2.0  # first boot in a chroot of the image
 ```
@@ -46,15 +46,15 @@ when asked, into the fixed
 release, so its download link never changes.
 
 The pages use the shared look of the proxmox-lxc-template skill
-(`docwiki/web/static/app.css`, `shell.js`, `theme.js`); DMS's own pieces
-are in `docwiki.css` and use only that stylesheet's colour variables.
+(`dms/web/static/app.css`, `shell.js`, `theme.js`); DMS's own pieces
+are in `dms.css` and use only that stylesheet's colour variables.
 
 The wiki itself is a separate program in a container of its own. It reads and
 changes documents, asks questions and requests summary pages through the API:
 see [docs/api.md](docs/api.md).
 
 For building such a program with Claude, the repository carries a skill:
-`skills/docwiki-api/` (instructions, the API reference and a small Python
+`skills/dms-api/` (instructions, the API reference and a small Python
 client with no dependencies).
 
 ## Run it locally
@@ -70,15 +70,15 @@ python3 -m venv .venv
 .venv/bin/pip install --require-hashes -r requirements.lock
 .venv/bin/pip install --no-deps -e .
 mkdir -p dev/data && cp dev.env.example dev/dev.env
-export DOCWIKI_ENV_FILE=dev/dev.env
-.venv/bin/docwiki create-admin --no-force-change    # prints the login
-.venv/bin/docwiki worker &                          # polls dev/data/consume
-.venv/bin/docwiki web                               # http://127.0.0.1:8080
+export DMS_ENV_FILE=dev/dev.env
+.venv/bin/dms create-admin --no-force-change    # prints the login
+.venv/bin/dms worker &                          # polls dev/data/consume
+.venv/bin/dms web                               # http://127.0.0.1:8080
 ```
 
 Copy a PDF or a photo into `dev/data/consume/` (or use Upload). It is picked
 up once its size and modification time are the same on two polls in a row.
-`docwiki doctor` checks the installation.
+`dms doctor` checks the installation.
 
 ## How it is laid out
 
@@ -88,7 +88,7 @@ up once its size and modification time are the same on two polls in a row.
 | `/data/originals/YYYY/MM` | Every file exactly as it arrived. |
 | `/data/archive/YYYY/MM` | A searchable PDF/A of each document. |
 | `/data/backups` | Nightly copies of the database. |
-| `/var/lib/docwiki/docwiki.db` | The SQLite database, on the container's own disk, never on the NAS. |
+| `/var/lib/dms/dms.db` | The SQLite database, on the container's own disk, never on the NAS. |
 
 `/data` is the NAS. If it is missing, not writable or not responding, the web
 interface and the worker keep running, say "NAS unavailable", and try again;
@@ -100,7 +100,7 @@ Without `ANTHROPIC_API_KEY` everything above works with Tesseract alone, and
 documents wait; once a key is set they are picked up on their own.
 
 - **Hard pages.** A page whose mean OCR word confidence is below
-  `DOCWIKI_CONFIDENCE_THRESHOLD` (70), or that looks handwritten, is sent as an
+  `DMS_CONFIDENCE_THRESHOLD` (70), or that looks handwritten, is sent as an
   image to the strong model. Its transcription is stored beside the raw OCR,
   never over it, with `[?]` wherever a character could not be read.
 - **Catalogue entry.** One call per document on the fast model returns JSON
@@ -110,10 +110,10 @@ documents wait; once a key is set they are picked up on their own.
 - **`local_only`.** A document with this tag (or from a `local_only` folder)
   is never sent to the API, by any route.
 - **Spend cap.** Every call is recorded with its model, prompt version and
-  token counts. When the month's total reaches `DOCWIKI_MONTHLY_SPEND_CAP_USD`,
+  token counts. When the month's total reaches `DMS_MONTHLY_SPEND_CAP_USD`,
   calls stop and every page says so; waiting documents resume next month or
   when the cap is raised.
-- **Backlogs.** `docwiki import --batch /data/consume/backlog` ingests a
+- **Backlogs.** `dms import --batch /data/consume/backlog` ingests a
   folder and sends Claude's part through the Message Batches API at half
   price; results arrive within a day.
 - **Prompts** are files in `prompts/`, named `<name>.v<N>.md`. To change one,
@@ -140,7 +140,7 @@ documents wait; once a key is set they are picked up on their own.
   the answer says how many were held back. Both stop at the spend cap and
   need an API key; without one, Ask still lists the matching documents.
 - **API.** `/api/v1`, JSON, with a secret token per program:
-  `docwiki api-token create wiki`. Full reference in
+  `dms api-token create wiki`. Full reference in
   [docs/api.md](docs/api.md).
 
 ## Tests
@@ -154,7 +154,7 @@ documents wait; once a key is set they are picked up on their own.
 make test-update
 ```
 
-The second one runs the updater (`deploy/docwiki-update.sh`) against a
+The second one runs the updater (`deploy/dms-update.sh`) against a
 pretend GitHub on localhost: install, up to date, rollback, bad checksum.
 
 Tests marked `ocr` run the real Tesseract and OCRmyPDF and are skipped when

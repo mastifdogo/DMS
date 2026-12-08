@@ -1,6 +1,6 @@
 from pathlib import Path
 
-from docwiki import storage
+from dms import storage
 
 
 def test_is_mount_reads_the_mount_table(tmp_path):

@@ -1,0 +1,14 @@
+{% extends "single.html" %}
+{% block title %}Sign in · DMS{% endblock %}
+{% block content %}
+<h1>DMS</h1>
+{% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
+{% if no_login %}
+<div class="notice warn">No login exists yet. Create one on the container's console with <code>dms create-admin</code>.</div>
+{% endif %}
+<form method="post" action="/login">
+  <label>Username <input name="username" autocomplete="username" autofocus required></label>
+  <label>Password <input name="password" type="password" autocomplete="current-password" required></label>
+  <button class="primary" type="submit">Sign in</button>
+</form>
+{% endblock %}

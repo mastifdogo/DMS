@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from docwiki import config, db, storage
+from dms import config, db, storage
 
 FIXTURES = Path(__file__).parent / "fixtures"
 HAVE_OCR = all(shutil.which(tool) for tool in ("tesseract", "ocrmypdf", "pdftotext", "pdftoppm"))
@@ -26,19 +26,19 @@ def env(tmp_path, monkeypatch):
     data = tmp_path / "data"
     data.mkdir()
     for name in list(__import__("os").environ):
-        if name.startswith("DOCWIKI_") or name == "ANTHROPIC_API_KEY":
+        if name.startswith("DMS_") or name == "ANTHROPIC_API_KEY":
             monkeypatch.delenv(name)
-    monkeypatch.setenv("DOCWIKI_ENV_FILE", str(tmp_path / "docwiki.env"))
-    monkeypatch.setenv("DOCWIKI_DATA_DIR", str(data))
-    monkeypatch.setenv("DOCWIKI_DB_PATH", str(tmp_path / "local" / "docwiki.db"))
-    monkeypatch.setenv("DOCWIKI_WORK_DIR", str(tmp_path / "work"))
-    monkeypatch.setenv("DOCWIKI_SECRET_KEY", "test-secret")
-    monkeypatch.setenv("DOCWIKI_AUTH_DISABLED", "1")
+    monkeypatch.setenv("DMS_ENV_FILE", str(tmp_path / "dms.env"))
+    monkeypatch.setenv("DMS_DATA_DIR", str(data))
+    monkeypatch.setenv("DMS_DB_PATH", str(tmp_path / "local" / "dms.db"))
+    monkeypatch.setenv("DMS_WORK_DIR", str(tmp_path / "work"))
+    monkeypatch.setenv("DMS_SECRET_KEY", "test-secret")
+    monkeypatch.setenv("DMS_AUTH_DISABLED", "1")
     # Most tests talk to the app directly over plain http; test_tls.py turns this on.
-    monkeypatch.setenv("DOCWIKI_BEHIND_CADDY", "0")
-    monkeypatch.setenv("DOCWIKI_CADDY_DIR", str(tmp_path / "caddy"))
+    monkeypatch.setenv("DMS_BEHIND_CADDY", "0")
+    monkeypatch.setenv("DMS_CADDY_DIR", str(tmp_path / "caddy"))
     monkeypatch.delenv("TLS_NAMES", raising=False)
-    monkeypatch.setenv("DOCWIKI_STABLE_SECONDS", "0")
+    monkeypatch.setenv("DMS_STABLE_SECONDS", "0")
     config.reset_settings()
     storage._cache = None
     settings = config.get_settings()
@@ -65,7 +65,7 @@ def consume(env):
 def client(env):
     from fastapi.testclient import TestClient
 
-    from docwiki.web.app import create_app
+    from dms.web.app import create_app
 
     with TestClient(create_app()) as test_client:
         yield test_client
@@ -181,7 +181,7 @@ API_KEY = "sk-ant-test-THIS-MUST-NEVER-BE-LOGGED"
 @pytest.fixture
 def fake_claude(env, monkeypatch):
     """An API key is configured and the SDK client is replaced by FakeClaude."""
-    from docwiki import claude, escalate
+    from dms import claude, escalate
 
     monkeypatch.setenv("ANTHROPIC_API_KEY", API_KEY)
     config.reset_settings()
@@ -194,7 +194,7 @@ def fake_claude(env, monkeypatch):
 @pytest.fixture
 def no_claude(monkeypatch):
     """Any attempt to build an API client fails the test."""
-    from docwiki import claude
+    from dms import claude
 
     def forbidden(settings=None):
         raise AssertionError("the Claude API must not be called here")
@@ -206,7 +206,7 @@ def make_document(conn, pages=((95.0, "Riverside Water Company invoice 48213"),)
                   handwritten=(), text_layer=False, status=None):
     """A document as it is after extraction, without running OCR.
     pages: (confidence, raw text) per page."""
-    from docwiki import index, ingest
+    from dms import index, ingest
 
     count = conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0]
     conn.execute(

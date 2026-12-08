@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the release tarball: dist/docwiki-<version>-linux-amd64.tar.gz, one
+# Builds the release tarball: dist/dms-<version>-linux-amd64.tar.gz, one
 # top-level folder holding the app, its prompts, the lock file and deploy/.
 #   deploy/make-release.sh v0.1.0
 # The Python code is the same on every architecture; "linux-amd64" names what
@@ -8,7 +8,7 @@ set -eu
 version=${1:?usage: deploy/make-release.sh VERSION   (e.g. v0.1.0)}
 arch=${2:-amd64}
 root=$(cd "$(dirname "$0")/.." && pwd)
-name="docwiki-$version"
+name="dms-$version"
 out="$root/dist"
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
@@ -16,12 +16,12 @@ trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/$name" "$out"
 cd "$root"
 tar -cf - --exclude=__pycache__ --exclude='*.pyc' \
-	docwiki prompts deploy docs README.md pyproject.toml requirements.lock requirements.in |
+	dms prompts deploy docs README.md pyproject.toml requirements.lock requirements.in |
 	tar -xf - -C "$stage/$name"
 # The version the app reports is the release's.
 plain=${version#v}
-sed -i "s/^__version__ = .*/__version__ = \"$plain\"/" "$stage/$name/docwiki/__init__.py"
-grep -q "^__version__ = \"$plain\"$" "$stage/$name/docwiki/__init__.py"
+sed -i "s/^__version__ = .*/__version__ = \"$plain\"/" "$stage/$name/dms/__init__.py"
+grep -q "^__version__ = \"$plain\"$" "$stage/$name/dms/__init__.py"
 
 # Same bytes for the same commit: fixed order, owner and times.
 epoch=$(git -C "$root" log -1 --format=%ct 2>/dev/null || date +%s)

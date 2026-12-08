@@ -5,23 +5,23 @@ All commands run in the container, as root.
 ## Checking
 
 ```bash
-docwiki doctor
+dms doctor
 ```
 
 ```bash
-journalctl -u docwiki-web -u docwiki-worker -u caddy -f
+journalctl -u dms-web -u dms-worker -u caddy -f
 ```
 
 ## Updates
 
-DMS installs new releases from GitHub itself (since 0.2.1).
+DMS installs new releases from GitHub itself (since 0.2.1; a container older than 0.6.0 needs [one upgrade by hand](#upgrading-by-hand) first).
 
 - **In the browser:** Updates (at the foot of the sidebar) → **Check now**. If there
   is a newer release it is installed at once; the page stops answering for
   about a minute while DMS restarts.
-- **On the console:** `docwiki update` does the same and prints the result.
+- **On the console:** `dms update` does the same and prints the result.
 - **Automatically:** off by default. Turn it on with the button on the Status
-  page or `docwiki update --auto on`; DMS then checks once a day, around
+  page or `dms update --auto on`; DMS then checks once a day, around
   3 at night.
 - **A new container** asks for the newest release once, at first boot, so an
   old template does not stay old.
@@ -38,7 +38,7 @@ Things to know:
 - The container must reach `github.com` (and `pypi.org` or Debian's servers
   when a release changes its Python or Debian packages).
 - **No backup, no update.** If the NAS folder is not mounted or not writable
-  the update stops before changing anything. `docwiki doctor` says what is
+  the update stops before changing anything. `dms doctor` says what is
   wrong. The one exception is the update a new container asks for at first
   boot, when the database is minutes old and there is nothing to back up.
 - Going back restores the program, not the database. A release that changes
@@ -47,46 +47,55 @@ Things to know:
   made is in `/data/backups` either way.
 - The app itself cannot choose what gets installed. It can only ask "check
   now" and switch "automatic" on or off; a separate root program,
-  `/usr/local/sbin/docwiki-update`, does the rest, and takes the repository
-  from `/etc/docwiki/update-repo`, which only root can change.
+  `/usr/local/sbin/dms-update`, does the rest, and takes the repository
+  from `/etc/dms/update-repo`, which only root can change.
 
 When it does not work:
 
 ```bash
-journalctl -u docwiki-update --no-pager -n 50
+journalctl -u dms-update --no-pager -n 50
 ```
 
 ```bash
-systemctl status docwiki-update.path docwiki-update.timer --no-pager
+systemctl status dms-update.path dms-update.timer --no-pager
 ```
 
 ```bash
-cat /var/lib/docwiki/update-status/status.json
+cat /var/lib/dms/update-status/status.json
 ```
 
 ## Upgrading by hand
 
-Needed once for a container on 0.2.0 or older, which has no updater, and
-whenever the container cannot reach GitHub. Take a Proxmox snapshot or backup
+Needed once for a container on a release older than 0.6.0, and whenever the
+container cannot reach GitHub. Releases before 0.6.0 used another name for the
+app: their updater looks for download files that no longer exist, so it
+reports that there is nothing new. The installer of 0.6.0 or later renames
+everything on such a container in place (service user, settings, database,
+certificate authority, backups on the NAS) and keeps your documents, login,
+tokens and certificates. Afterwards the command is `dms`, the settings are in
+`/etc/dms/dms.env`, and updates work from the Updates page again. Take a Proxmox snapshot or backup
 of the container first. Then, with `<tag>` the new release:
 
 ```bash
-cd /root && wget https://github.com/mastifdogo/DMS/releases/download/<tag>/docwiki-<tag>-linux-amd64.tar.gz
+cd /root && wget https://github.com/mastifdogo/DMS/releases/download/<tag>/dms-<tag>-linux-amd64.tar.gz
 ```
 
 Check it against `SHA256SUMS` on the release page:
 
 ```bash
-sha256sum docwiki-<tag>-linux-amd64.tar.gz
+sha256sum dms-<tag>-linux-amd64.tar.gz
 ```
 
 ```bash
-tar -xzf docwiki-<tag>-linux-amd64.tar.gz
+tar -xzf dms-<tag>-linux-amd64.tar.gz
 ```
 
 ```bash
-INSTALL_PACKAGES=1 sh docwiki-<tag>/deploy/install.sh
+INSTALL_PACKAGES=1 sh dms-<tag>/deploy/install.sh
 ```
+
+If the container has no `wget`, download the file on the Proxmox host and
+copy it in with `pct push <ctid> dms-<tag>-linux-amd64.tar.gz /root/dms-<tag>-linux-amd64.tar.gz`.
 
 The installer upgrades the app, installs any Debian package the new release
 needs, applies database changes and restarts the services. Your documents,
@@ -97,12 +106,12 @@ installer prints the new `https://` address and the root certificate's
 fingerprint. From then on `http://…:8080` no longer answers. Every device
 must trust the root ([https.md](https.md)), and every API client, the wiki
 included, must change its address to `https://<name>` and be given the root
-([api.md](api.md)). The step is safe to repeat: `docwiki upgrade-tls`.
+([api.md](api.md)). The step is safe to repeat: `dms upgrade-tls`.
 
 ## Backups
 
-- **Database:** `docwiki-backup.timer` writes a consistent copy to
-  `/data/backups` every night and keeps 14. By hand: `docwiki backup`.
+- **Database:** `dms-backup.timer` writes a consistent copy to
+  `/data/backups` every night and keeps 14. By hand: `dms backup`.
 - **Documents:** originals and searchable PDFs are on the NAS already; back
   up the NAS.
 - **Each document's details and text:** a sidecar file next to its original,
@@ -111,11 +120,11 @@ included, must change its address to `https://<name>` and be given the root
   of any change (never while the NAS is away, and never on the container's
   disk). It is plain JSON; it holds no logins, tokens or keys. Sidecars are
   what make the nightly backup enough: whatever happened after the last
-  backup is read back from them. `docwiki doctor` says if any are waiting to
-  be written; `docwiki sidecars write` writes them now.
+  backup is read back from them. `dms doctor` says if any are waiting to
+  be written; `dms sidecars write` writes them now.
 - **Not backed up, on purpose:** the HTTPS certificate authority's key. A
   rebuilt container gets a new one; see [https.md](https.md).
-- `/etc/docwiki/docwiki.env` holds the Claude API key. Keep a copy of the
+- `/etc/dms/dms.env` holds the Claude API key. Keep a copy of the
   key somewhere safe, not on the share.
 
 ## Restoring into a new container
@@ -125,19 +134,19 @@ included, must change its address to `https://<name>` and be given the root
 2. Stop the services, put the newest backup in place, start them:
 
 ```bash
-systemctl stop docwiki-web docwiki-worker
+systemctl stop dms-web dms-worker
 ```
 
 ```bash
-install -o docwiki -g docwiki -m 0640 "$(ls -t /data/backups/docwiki-*.db | head -n1)" /var/lib/docwiki/docwiki.db
+install -o dms -g dms -m 0640 "$(ls -t /data/backups/dms-*.db | head -n1)" /var/lib/dms/dms.db
 ```
 
 ```bash
-rm -f /var/lib/docwiki/docwiki.db-wal /var/lib/docwiki/docwiki.db-shm
+rm -f /var/lib/dms/dms.db-wal /var/lib/dms/dms.db-shm
 ```
 
 ```bash
-systemctl start docwiki-web docwiki-worker
+systemctl start dms-web dms-worker
 ```
 
 3. Bring it up to date from the sidecar files. This adds the documents that
@@ -145,11 +154,11 @@ systemctl start docwiki-web docwiki-worker
    running OCR or calling Claude again:
 
 ```bash
-docwiki sidecars restore --dry-run
+dms sidecars restore --dry-run
 ```
 
 ```bash
-docwiki sidecars restore
+dms sidecars restore
 ```
 
    With no backup at all, the same command on the new, empty database
@@ -165,19 +174,19 @@ is new: trust it on each device and in each API client.
 ## Logins and tokens
 
 ```bash
-docwiki create-admin
+dms create-admin
 ```
 
 resets the password (prints a new one, to be changed at the next login).
 
 ```bash
-docwiki api-token list
+dms api-token list
 ```
 
 ```bash
-docwiki api-token create NAME
+dms api-token create NAME
 ```
 
 ```bash
-docwiki api-token revoke NAME
+dms api-token revoke NAME
 ```

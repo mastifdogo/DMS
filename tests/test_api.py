@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from docwiki import auth, cli, ingest, markup, summary
+from dms import auth, cli, ingest, markup, summary
 
 from .conftest import FIXTURES, message
 from .test_ask import answer, ask_calls
@@ -47,10 +47,10 @@ def test_api_needs_a_token(env, conn, client, token):
 def test_login_session_does_not_open_the_api_and_a_token_does_not_open_the_pages(env, conn, monkeypatch, token):
     from fastapi.testclient import TestClient
 
-    from docwiki import config
-    from docwiki.web.app import create_app
+    from dms import config
+    from dms.web.app import create_app
 
-    monkeypatch.delenv("DOCWIKI_AUTH_DISABLED")
+    monkeypatch.delenv("DMS_AUTH_DISABLED")
     config.reset_settings()
     auth.set_password(conn, "admin", "correct horse battery", must_change=False)
     with TestClient(create_app()) as client:
@@ -79,7 +79,7 @@ def test_read_only_token_cannot_change_or_spend(env, conn, client, fake_claude):
 
 
 def test_revoked_token_stops_working_and_bad_tokens_are_limited(env, conn, client, token):
-    from docwiki.web import app as web_app
+    from dms.web import app as web_app
 
     web_app._failed_logins.clear()
     assert auth.revoke_api_token(conn, "wiki")
@@ -196,7 +196,7 @@ def test_upload_and_files(env, conn, api, consume):
 def test_upload_is_refused_when_the_nas_is_missing(env, conn, api, monkeypatch):
     import shutil
 
-    from docwiki import storage
+    from dms import storage
     shutil.rmtree(env.data_dir)
     storage._cache = None
     response = api.post("/api/v1/documents", files={"file": ("lease.pdf", b"%PDF-1.4", "application/pdf")})
@@ -268,8 +268,8 @@ def test_summary_makes_no_call_when_it_must_not(env, conn, api, monkeypatch, fak
     assert api.post("/api/v1/summaries", json={"kind": "tag", "value": "nope"}).status_code == 404
     assert api.post("/api/v1/summaries", json={"kind": "page", "value": "x"}).status_code == 422
 
-    from docwiki import config
-    monkeypatch.setenv("DOCWIKI_MONTHLY_SPEND_CAP_USD", "0")
+    from dms import config
+    monkeypatch.setenv("DMS_MONTHLY_SPEND_CAP_USD", "0")
     config.reset_settings()
     capped = api.post("/api/v1/summaries", json={"kind": "tag", "value": "housing"})
     assert capped.status_code == 503 and "spend cap" in capped.json()["detail"]
@@ -279,8 +279,8 @@ def test_summary_makes_no_call_when_it_must_not(env, conn, api, monkeypatch, fak
 
 
 def test_summary_covers_every_document_even_when_text_does_not_fit(env, conn, fake_claude, monkeypatch):
-    from docwiki import config
-    monkeypatch.setenv("DOCWIKI_ENRICH_MAX_CHARS", "2500")
+    from dms import config
+    monkeypatch.setenv("DMS_ENRICH_MAX_CHARS", "2500")
     config.reset_settings()
     ids = [tagged(conn, env, f"Invoice {n}", f"BODYTEXT{n} " * 200, ["housing"]) for n in range(8)]
     conn.execute("UPDATE documents SET entities = ? WHERE id = ?",
@@ -315,5 +315,5 @@ def test_citations_render_as_links_and_html_is_shown_as_text(env, conn):
 
 def test_skill_reference_is_the_api_document():
     root = FIXTURES.parent.parent
-    assert (root / "skills/docwiki-api/references/api.md").read_text() == (root / "docs/api.md").read_text(), \
-        "docs/api.md changed: copy it to skills/docwiki-api/references/api.md"
+    assert (root / "skills/dms-api/references/api.md").read_text() == (root / "docs/api.md").read_text(), \
+        "docs/api.md changed: copy it to skills/dms-api/references/api.md"

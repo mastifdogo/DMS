@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Settings · DMS{% endblock %}
+{% block main_class %}narrow{% endblock %}
+{% block content %}
+<h1>Settings</h1>
+<div class="card">
+  <h2 id="theme-label">Theme</h2>
+  <div class="segmented" role="radiogroup" aria-labelledby="theme-label">
+    <label><input type="radio" name="theme" value="system"> System</label>
+    <label><input type="radio" name="theme" value="light"> Light</label>
+    <label><input type="radio" name="theme" value="dark"> Dark</label>
+  </div>
+  <p class="small muted">System follows this device. The choice is kept in this browser.</p>
+</div>
+{% if auth_enabled %}
+<div class="card">
+  <h2>Password</h2>
+  <p>Signed in as <strong>{{ user }}</strong>.</p>
+  <a class="button" href="/change-password" title="Choose a new password for this login">Change password</a>
+  <p class="small muted">Forgotten it? On the container's console: <code>dms create-admin</code> prints a new one.</p>
+</div>
+{% endif %}
+<div class="card">
+  <h2>Everything else</h2>
+  <p class="small muted">The Claude API key, the monthly spend cap, OCR languages and the names DMS answers to are set on the
+    container's console, in <code>{{ env_file }}</code> and with <code>dms tls add-name</code>. <a href="/status">Status</a>
+    shows what is in effect; <a href="/updates">Updates</a> installs new releases.</p>
+</div>
+{% endblock %}

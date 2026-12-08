@@ -12,18 +12,18 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 
-from docwiki import auth, config, db, tls
-from docwiki.web import api as api_module
-from docwiki.web import app as app_module
+from dms import auth, config, db, tls
+from dms.web import api as api_module
+from dms.web import app as app_module
 
 CADDY = ("127.0.0.1", 40000)  # where Caddy's requests come from
 
 
 @pytest.fixture
 def behind_caddy(env, monkeypatch):
-    monkeypatch.setenv("DOCWIKI_BEHIND_CADDY", "1")
+    monkeypatch.setenv("DMS_BEHIND_CADDY", "1")
     monkeypatch.setenv("TLS_NAMES", "dms,dms.lan,192.168.1.50")
-    monkeypatch.delenv("DOCWIKI_AUTH_DISABLED")
+    monkeypatch.delenv("DMS_AUTH_DISABLED")
     config.reset_settings()
     app_module._failed_logins.clear()
     tls._served = None
@@ -96,7 +96,7 @@ def test_login_cookie_is_secure_httponly_lax_and_hsts_is_sent(behind_caddy):
         answer = client.post("/login", data={"username": "admin", "password": "a-long-enough-password"},
                              headers=via_caddy("192.168.1.20"), follow_redirects=False)
         cookie = answer.headers["set-cookie"].lower()
-        assert "docwiki_session=" in cookie
+        assert "dms_session=" in cookie
         for flag in ("secure", "httponly", "samesite=lax"):
             assert flag in cookie.split("; ") or flag in cookie
         hsts = answer.headers["strict-transport-security"]
@@ -110,7 +110,7 @@ def test_no_hsts_and_no_secure_cookie_when_run_locally(client):
 
 
 def test_the_app_listens_on_this_machine_only():
-    from docwiki import cli
+    from dms import cli
 
     assert cli.LISTEN_HOST == "127.0.0.1"
     assert not hasattr(config.get_settings(), "host")  # no setting brings plain HTTP back
@@ -180,28 +180,28 @@ def test_caddyfile(env):
 
 
 def test_set_env_keeps_the_rest_and_the_mode(tmp_path):
-    env_file = tmp_path / "docwiki.env"
-    env_file.write_text("# comment\nANTHROPIC_API_KEY=\nDOCWIKI_HOST=0.0.0.0\nTLS_NAMES=\nDOCWIKI_PORT=8080\n")
+    env_file = tmp_path / "dms.env"
+    env_file.write_text("# comment\nANTHROPIC_API_KEY=\nDMS_HOST=0.0.0.0\nTLS_NAMES=\nDMS_PORT=8080\n")
     os.chmod(env_file, 0o640)
-    tls.set_env(env_file, {"TLS_NAMES": "dms,dms.lan"}, remove=("DOCWIKI_HOST",))
-    assert env_file.read_text() == "# comment\nANTHROPIC_API_KEY=\nTLS_NAMES=dms,dms.lan\nDOCWIKI_PORT=8080\n"
+    tls.set_env(env_file, {"TLS_NAMES": "dms,dms.lan"}, remove=("DMS_HOST",))
+    assert env_file.read_text() == "# comment\nANTHROPIC_API_KEY=\nTLS_NAMES=dms,dms.lan\nDMS_PORT=8080\n"
     assert env_file.stat().st_mode & 0o777 == 0o640
 
 
 # ---- the client shipped in the skill --------------------------------------------------------
 
 def test_client_never_skips_verification():
-    source = (Path(__file__).parent.parent / "skills/docwiki-api/scripts/docwiki_client.py").read_text()
+    source = (Path(__file__).parent.parent / "skills/dms-api/scripts/dms_client.py").read_text()
     for forbidden in ("CERT_NONE", "check_hostname = False", "_create_unverified_context", "verify=False"):
         assert forbidden not in source
-    sys.path.insert(0, str(Path(__file__).parent.parent / "skills/docwiki-api/scripts"))
+    sys.path.insert(0, str(Path(__file__).parent.parent / "skills/dms-api/scripts"))
     try:
-        import docwiki_client
+        import dms_client
     finally:
         sys.path.pop(0)
-    with pytest.raises(docwiki_client.DocWikiError) as plain:
-        docwiki_client.DocWiki("http://dms.lan:8080", "dwk_x")
+    with pytest.raises(dms_client.DMSError) as plain:
+        dms_client.DMS("http://dms.lan:8080", "dwk_x")
     assert plain.value.setup_problem and not plain.value.retry_later
-    client = docwiki_client.DocWiki("https://dms.lan", "dwk_x")
+    client = dms_client.DMS("https://dms.lan", "dwk_x")
     assert client._tls.verify_mode == ssl.CERT_REQUIRED and client._tls.check_hostname
     assert "dwk_x" not in repr(client)

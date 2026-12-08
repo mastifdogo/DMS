@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 
-from docwiki import ask, config, index, ingest
+from dms import ask, config, index, ingest
 
 from .conftest import message
 from .test_web import add_document
@@ -125,7 +125,7 @@ def test_without_a_key_the_matching_documents_are_shown(env, conn, client, no_cl
 def test_spend_cap_blocks_the_question(env, conn, client, monkeypatch, no_claude):
     add_document(conn, env, text="Riverside Water invoice 87.40 euros", title="Water")
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-test")
-    monkeypatch.setenv("DOCWIKI_MONTHLY_SPEND_CAP_USD", "0")
+    monkeypatch.setenv("DMS_MONTHLY_SPEND_CAP_USD", "0")
     config.reset_settings()
     response = client.post("/ask", data={"question": "How much is the water invoice?"})
     assert "spend cap" in response.text and "Claude did not answer" in response.text
@@ -196,7 +196,7 @@ def test_search_terms_can_be_switched_off_or_fail_quietly(env, conn, fake_claude
     add_document(conn, env, text="Riverside Water invoice 87.40 euros", title="Water")
     fake_claude.answer = lambda params: message("not json", model=params["model"])
     assert ask.expand(conn, "water invoice?", config.get_settings()) == []
-    monkeypatch.setenv("DOCWIKI_ASK_EXPAND", "0")
+    monkeypatch.setenv("DMS_ASK_EXPAND", "0")
     config.reset_settings()
     fake_claude.calls.clear()
     fake_claude.answer = answer(True, "x")

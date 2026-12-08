@@ -1,0 +1,18 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}DMS{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/dms.css">
+  <script src="/static/theme.js"></script>
+</head>
+<body>
+<div class="single">
+  <div class="card">
+    {% block content %}{% endblock %}
+  </div>
+</div>
+</body>
+</html>

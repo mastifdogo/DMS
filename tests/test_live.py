@@ -1,6 +1,6 @@
 """One test against the real Claude API. Opt in with:
 
-    DOCWIKI_LIVE_TESTS=1 ANTHROPIC_API_KEY=... python -m pytest tests/test_live.py
+    DMS_LIVE_TESTS=1 ANTHROPIC_API_KEY=... python -m pytest tests/test_live.py
 
 It makes one enrichment call on the fast model (a fraction of a cent)."""
 
@@ -10,22 +10,22 @@ import os
 
 import pytest
 
-from docwiki import claude_steps, config
+from dms import claude_steps, config
 
 from .conftest import make_document
 
 pytestmark = pytest.mark.live
 
 
-@pytest.mark.skipif(os.environ.get("DOCWIKI_LIVE_TESTS") != "1" or not os.environ.get("ANTHROPIC_API_KEY"),
-                    reason="live API test: set DOCWIKI_LIVE_TESTS=1 and ANTHROPIC_API_KEY")
+@pytest.mark.skipif(os.environ.get("DMS_LIVE_TESTS") != "1" or not os.environ.get("ANTHROPIC_API_KEY"),
+                    reason="live API test: set DMS_LIVE_TESTS=1 and ANTHROPIC_API_KEY")
 def test_live_enrichment(tmp_path, monkeypatch):
     key = os.environ["ANTHROPIC_API_KEY"]
-    from docwiki import db, storage
+    from dms import db, storage
 
-    monkeypatch.setenv("DOCWIKI_ENV_FILE", str(tmp_path / "none.env"))
-    monkeypatch.setenv("DOCWIKI_DATA_DIR", str(tmp_path))
-    monkeypatch.setenv("DOCWIKI_DB_PATH", str(tmp_path / "live.db"))
+    monkeypatch.setenv("DMS_ENV_FILE", str(tmp_path / "none.env"))
+    monkeypatch.setenv("DMS_DATA_DIR", str(tmp_path))
+    monkeypatch.setenv("DMS_DB_PATH", str(tmp_path / "live.db"))
     monkeypatch.setenv("ANTHROPIC_API_KEY", key)
     config.reset_settings()
     storage._cache = None

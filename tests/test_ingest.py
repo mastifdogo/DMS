@@ -5,7 +5,7 @@ from __future__ import annotations
 import os
 from datetime import datetime
 
-from docwiki import ingest
+from dms import ingest
 
 from .conftest import drop
 
@@ -56,8 +56,8 @@ def test_half_copied_file_is_skipped_until_it_stops_changing(conn, env, consume)
 
 
 def test_file_must_also_be_quiet_for_the_stable_period(conn, env, consume, monkeypatch):
-    monkeypatch.setenv("DOCWIKI_STABLE_SECONDS", "3600")
-    from docwiki import config
+    monkeypatch.setenv("DMS_STABLE_SECONDS", "3600")
+    from dms import config
 
     config.reset_settings()
     settings = config.get_settings()

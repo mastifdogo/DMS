@@ -1,0 +1,21 @@
+# /etc/systemd/system/dms-backup.service: run by dms-backup.timer.
+[Unit]
+Description=DMS database backup to /data/backups
+Documentation=https://github.com/mastifdogo/DMS
+
+[Service]
+Type=oneshot
+User=dms
+Group=dms
+Environment=HOME=/var/lib/dms
+WorkingDirectory=/var/lib/dms
+# SQLite online backup: safe while the app is running. Exits non-zero (and
+# shows as failed in `systemctl list-timers` / the journal) when the NAS is
+# unavailable; it never writes the backup anywhere else.
+ExecStart=/usr/local/bin/dms backup --keep 14
+UMask=0027
+Nice=10
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes

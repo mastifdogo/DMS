@@ -6,7 +6,7 @@ import subprocess
 
 import pytest
 
-from docwiki import index, ingest, worker
+from dms import index, ingest, worker
 
 from .conftest import drop
 
@@ -95,7 +95,7 @@ def test_broken_pdf_ends_as_an_error_after_retries(conn, env, consume):
 
 
 def test_reprocess_with_forced_ocr_replaces_the_text_layer(conn, env, consume):
-    from docwiki import pipeline
+    from dms import pipeline
 
     doc, _ = run(conn, env, consume, "text_layer.pdf")
     pipeline.process_document(conn, doc["id"], force_ocr=True, settings=env)

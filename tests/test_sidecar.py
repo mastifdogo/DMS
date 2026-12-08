@@ -8,7 +8,7 @@ import sqlite3
 
 import pytest
 
-from docwiki import cli, db, index, ingest, review, sidecar, storage, worker
+from dms import cli, db, index, ingest, review, sidecar, storage, worker
 
 
 def add_document(conn, env, text="Annual boiler inspection passed", title="Boiler report"):

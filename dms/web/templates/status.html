@@ -1,0 +1,114 @@
+{% extends "base.html" %}
+{% block title %}Status · DMS{% endblock %}
+{% block content %}
+<h1>Status</h1>
+<div class="grid">
+  <section class="card">
+    <h2>NAS ({{ nas.path }})</h2>
+    <dl>
+      <dt>Available</dt><dd><span class="badge {{ 'ok' if nas.ok else 'danger' }}">{{ 'yes' if nas.ok else 'no' }}</span></dd>
+      <dt>Mounted</dt><dd>{{ 'yes' if nas.mounted else 'no' }}{% if not nas.mounted and not nas.require_mount %} (plain directory; fine for a local run){% endif %}</dd>
+      <dt>Writable</dt><dd>{{ 'yes' if nas.writable else 'no' }}</dd>
+      <dt>Free space</dt><dd>{{ nas.free_bytes|bytes }}{% if nas.total_bytes %} of {{ nas.total_bytes|bytes }}{% endif %}</dd>
+    </dl>
+    {% if not nas.ok %}
+    <div class="notice error" role="alert">{{ nas.reason }}</div>
+    <p class="small muted">On the Proxmox host: <code>pct set &lt;ctid&gt; -mp0 /mnt/pve/nas/dms,mp=/data</code> to mount it, and <code>chown -R 100990:100990 /mnt/pve/nas/dms</code> (or the NAS's map-all-users option) so it is writable. Then run <code>dms doctor</code> in the container.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
+    <h2>Worker</h2>
+    <dl>
+      <dt>Running</dt><dd>{% if worker_alive %}<span class="badge ok">yes</span>{% else %}<span class="badge danger">no</span>
+        {% if worker_age is none %}never seen{% else %}last seen {{ (worker_age / 60)|round|int }} min ago{% endif %}{% endif %}</dd>
+      <dt>Queue</dt><dd>{{ job_counts.queued }} waiting, {{ job_counts.running }} running, {{ job_counts.failed }} failed</dd>
+      <dt>Documents</dt><dd>{{ doc_counts.get('done', 0) }} done, {{ doc_counts.get('pending', 0) + doc_counts.get('processing', 0) }} in progress, {{ doc_counts.get('error', 0) }} with errors</dd>
+      <dt>OCR languages</dt><dd>{% for lang, ok in languages %}<span class="badge {{ 'ok' if ok else 'danger' }}">{{ lang }}{{ '' if ok else ' missing' }}</span> {% endfor %}</dd>
+    </dl>
+  </section>
+
+  <section class="card">
+    <h2>Container disk</h2>
+    <dl>
+      <dt>Database</dt><dd>{{ db_size|bytes }} at <code>{{ settings.db_path }}</code></dd>
+      <dt>Free space</dt><dd>{{ local_free|bytes }} of {{ local_total|bytes }}</dd>
+      <dt>Version</dt><dd><span class="mono">{{ version }}</span> · <a href="/updates">Updates</a></dd>
+    </dl>
+  </section>
+
+  {% if settings.behind_caddy %}
+  <section class="card">
+    <h2>HTTPS</h2>
+    <dl>
+      <dt>Names</dt><dd>{% for name in tls.names %}<code>{{ name }}</code>{{ ", " if not loop.last }}{% else %}none{% endfor %}</dd>
+      <dt>Root certificate</dt><dd><a href="/ca.crt">ca.crt</a> (install it on each device that opens DMS)</dd>
+      <dt>Root SHA-256</dt><dd><code class="fingerprint">{{ tls.root_sha256 or "not found" }}</code></dd>
+      <dt>Certificate</dt><dd>{% if tls.leaf_expires %}valid until {{ tls.leaf_expires[:16]|replace("T", " ") }} UTC, renewed automatically{% else %}<span class="badge danger">not seen</span>{% endif %}</dd>
+    </dl>
+    {% if tls_served and tls_served.error %}<div class="notice error" role="alert">{{ tls_served.error }}</div>{% endif %}
+    <p class="small muted">Before trusting the root on a new device, compare this fingerprint with the one on the container's console (<code>dms doctor</code>). Add a name with <code>dms tls add-name &lt;name&gt;</code>.</p>
+  </section>
+  {% endif %}
+
+  <section class="card">
+    <h2>Claude API</h2>
+    <dl>
+      <dt>API key</dt><dd>{% if api_key_set %}<span class="badge ok">set</span>{% else %}<span class="badge warn">not set</span> Tesseract only{% endif %}</dd>
+      <dt>This month</dt><dd>${{ "%.2f"|format(claude.spent) }} of ${{ "%.2f"|format(claude.cap) }}
+        {% if claude.code == "cap" %}<span class="badge danger">cap reached, calls paused</span>{% endif %}</dd>
+      <dt>Models</dt><dd>{{ settings.model_fast }} (summaries), {{ settings.model_strong }} (hard pages)</dd>
+      <dt>Waiting</dt><dd>{{ enrich_counts.get('waiting_key', 0) + enrich_counts.get('paused_cap', 0) }} document(s) for Claude,
+        {{ enrich_counts.get('batch_wait', 0) + enrich_counts.get('batch_transcribe', 0) + enrich_counts.get('batch_enrich', 0) }} in batch import{% if open_batches %} ({{ open_batches|length }} batch(es) running){% endif %}</dd>
+    </dl>
+    {% if claude_error %}<div class="notice error" role="alert">{{ claude_error }}</div>{% endif %}
+    {% for model in unknown_models %}<div class="notice warn">No price is known for <code>{{ model }}</code>; it is counted at a high rate so the cap stops early. Set <code>DMS_PRICE_OVERRIDES</code>.</div>{% endfor %}
+    {% if not api_key_set %}<p class="small muted">Add <code>ANTHROPIC_API_KEY=</code> in <code>{{ settings.env_file }}</code> and restart the services.</p>{% endif %}
+  </section>
+</div>
+
+<h2>API tokens</h2>
+{% if api_tokens %}
+<div class="table-wrap"><table>
+  <thead><tr><th>Name</th><th>Access</th><th>Created</th><th>Last used</th></tr></thead><tbody>
+  {% for token in api_tokens %}
+  <tr><td>{{ token.name }}</td><td>{{ "read only" if token.read_only else "full" }}</td><td>{{ token.created_at[:10] }}</td>
+    <td>{{ token.last_used_at[:16]|replace("T", " ") ~ " UTC" if token.last_used_at else "never" }}</td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% else %}
+<p class="small muted">None. Other programs, such as the wiki, read DMS through its API at <code>/api/v1</code> and need a token: <code>dms api-token create wiki</code>.</p>
+{% endif %}
+
+{% if spend_rows %}
+<h2>Claude usage this month</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>For</th><th>Model</th><th>Calls</th><th>Input tokens</th><th>Output tokens</th><th>Cost</th></tr></thead>
+  <tbody>{% for row in spend_rows %}
+    <tr><td>{{ row.purpose }}</td><td>{{ row.model }}</td><td>{{ row.calls }}{% if row.pending %} ({{ row.pending }} in a running batch, estimated){% endif %}</td>
+        <td class="num">{{ "{:,}".format(row.input_tokens) }}</td><td class="num">{{ "{:,}".format(row.output_tokens) }}</td><td class="num">${{ "%.4f"|format(row.cost) }}</td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% endif %}
+
+{% if error_docs %}
+<h2>Documents with errors</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>Document</th><th>Error</th><th>When</th></tr></thead>
+  <tbody>{% for doc in error_docs %}
+    <tr><td><a href="/documents/{{ doc.id }}">{{ doc.title }}</a></td><td>{{ doc.error }}</td><td>{{ doc.updated_at[:16]|replace('T', ' ') }}</td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% endif %}
+
+{% if consume %}
+<h2>In the consume folder</h2>
+<div class="table-wrap"><table>
+  <thead><tr><th>File</th><th>Size</th><th>State</th></tr></thead>
+  <tbody>{% for row in consume %}
+    <tr><td>{{ row.path }}</td><td>{{ row.size_bytes|bytes }}</td>
+        <td>{% if row.state == 'waiting' %}waiting until it stops changing{% else %}{{ row.state }}{% if row.note %}: {{ row.note }}{% endif %}{% endif %}</td></tr>
+  {% endfor %}</tbody>
+</table></div>
+{% endif %}
+{% endblock %}

@@ -3,7 +3,7 @@ from __future__ import annotations
 import sqlite3
 import stat
 
-from docwiki import auth, cli, db
+from dms import auth, cli, db
 
 from .conftest import HAVE_OCR
 
@@ -27,7 +27,7 @@ def test_create_admin_writes_a_private_password_file(env, tmp_path, capsys):
 def test_backup_is_a_valid_database_on_the_nas(env, conn):
     conn.execute("INSERT INTO kv(key, value, updated_at) VALUES ('probe', 'kept', 'now')")
     assert cli.main(["backup", "--keep", "2"]) == 0
-    (backup,) = env.backups_dir.glob("docwiki-*.db")
+    (backup,) = env.backups_dir.glob("dms-*.db")
     copy = sqlite3.connect(backup)
     assert copy.execute("SELECT value FROM kv WHERE key = 'probe'").fetchone()[0] == "kept"
     assert not any(env.work_dir.glob("*.db"))
@@ -46,7 +46,7 @@ def test_doctor_reports_and_sets_exit_code(env, capsys):
     assert code == (0 if HAVE_OCR else 1)
 
     env.data_dir.rmdir()
-    from docwiki import storage
+    from dms import storage
 
     storage._cache = None
     assert cli.main(["doctor"]) == 1

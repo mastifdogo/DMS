@@ -1,0 +1,37 @@
+# /etc/systemd/system/dms-web.service
+[Unit]
+Description=DMS web interface and API (on 127.0.0.1; Caddy serves it over HTTPS)
+Documentation=https://github.com/mastifdogo/DMS
+Wants=network-online.target
+After=network-online.target
+Before=caddy.service
+# No RequiresMountsFor=/data on purpose: the page must come up and say
+# "NAS unavailable" when the share is missing or slow.
+
+[Service]
+Type=simple
+User=dms
+Group=dms
+# Settings and the API key are read by the app itself from
+# /etc/dms/dms.env (0640 root:dms); nothing secret is in this unit.
+Environment=HOME=/var/lib/dms
+WorkingDirectory=/var/lib/dms
+ExecStart=/usr/local/bin/dms web
+Restart=always
+RestartSec=5
+UMask=0027
+MemoryMax=512M
+TasksMax=128
+
+# Sandboxing. In an unprivileged Proxmox container this needs the "nesting"
+# feature; without it the service fails with status 226/NAMESPACE.
+# ProtectSystem=full rather than strict: strict would remount /data inside the
+# service's namespace, and a stalled NFS share must never stop the service
+# from starting. The dms user can write only to /var/lib/dms and /data.
+NoNewPrivileges=yes
+ProtectSystem=full
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

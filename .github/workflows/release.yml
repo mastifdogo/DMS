@@ -10,13 +10,13 @@
 # or by pushing a tag. Release only a commit whose CI is green.
 #
 # Release assets:
-#   docwiki-<tag>-linux-amd64.tar.gz   the app and its deploy scripts (what the updater installs)
+#   dms-<tag>-linux-amd64.tar.gz   the app and its deploy scripts (what the updater installs)
 #   openapi.json                       the API's description
 #   SHA256SUMS
 #
 # The CT template is NOT rebuilt for every release. It lives in one fixed
 # release, `lxc-template`, under a name that never changes
-# (debian-13-docwiki_amd64.tar.zst), so its download link never changes
+# (debian-13-dms_amd64.tar.zst), so its download link never changes
 # either, and a container made from it installs the latest release on first
 # boot through the updater. It is rebuilt automatically when a release raises
 # the middle (or first) number, e.g. v0.2.3 -> v0.3.0, and not for fixes or
@@ -58,7 +58,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
-      APP: docwiki
+      APP: dms
       SUITE: trixie # the Debian release the template is built on
       TEMPLATE_TAG: lxc-template
     steps:
@@ -176,8 +176,8 @@ jobs:
           # Catches an image nobody could log in to, or one with shared secrets
           # or a built-in certificate authority, before it is published.
           python3 deploy/lxc-template/check-template.py "$built" \
-            --require usr/local/bin/docwiki --require opt/docwiki/venv/bin/uvicorn --require usr/bin/tesseract \
-            --require usr/bin/ocrmypdf --require usr/bin/pdftoppm --require usr/local/sbin/docwiki-update
+            --require usr/local/bin/dms --require opt/dms/venv/bin/uvicorn --require usr/bin/tesseract \
+            --require usr/bin/ocrmypdf --require usr/bin/pdftoppm --require usr/local/sbin/dms-update
           # First boot in a chroot of it: certificate authority, Caddy, a document.
           sudo deploy/lxc-template/test-firstboot.sh "$built"
           # The same file name every time, so its download URL never changes.
@@ -188,7 +188,7 @@ jobs:
 
       - name: The API description
         run: |
-          DOCWIKI_ENV_FILE=/nonexistent python -m docwiki.cli openapi > dist/openapi.json
+          DMS_ENV_FILE=/nonexistent python -m dms.cli openapi > dist/openapi.json
           python -c 'import json; d = json.load(open("dist/openapi.json")); print("API", d["info"]["version"], d["servers"][0]["url"])'
 
       - name: Checksums
@@ -206,15 +206,17 @@ jobs:
           cat > notes.md <<NOTES
           ## Updating
 
-          A container on 0.2.1 or newer installs this release itself: **Updates → Check now**, or \`docwiki update\` on its console. Automatic nightly updates are off until you turn them on there. An update checks the download against \`SHA256SUMS\`, backs up the database to the NAS first, and goes back to the old version if the new one does not start. See [operations.md]($docs/operations.md#updates).
+          A container on 0.6.0 or newer installs this release itself: **Updates → Check now**, or \`dms update\` on its console. Automatic nightly updates are off until you turn them on there. An update checks the download against \`SHA256SUMS\`, backs up the database to the NAS first, and goes back to the old version if the new one does not start. See [operations.md]($docs/operations.md#updates).
 
-          **A container on 0.2.0 or older has no updater: upgrade it by hand once.** In the container, as root (take a Proxmox snapshot first):
+          **A container on a release older than 0.6.0 must be upgraded by hand once.** Those releases used another name for the app, and their updater does not find these files. The installer renames everything in place and keeps documents, login, tokens and certificates; afterwards the command is \`dms\` and the settings are in \`/etc/dms/dms.env\`. In the container, as root (take a Proxmox snapshot first):
 
           \`\`\`sh
           cd /root && wget $base/$APP-$VERSION-linux-amd64.tar.gz
           tar -xzf $APP-$VERSION-linux-amd64.tar.gz
           INSTALL_PACKAGES=1 sh $APP-$VERSION/deploy/install.sh
           \`\`\`
+
+          No \`wget\` in the container: download the file on the Proxmox host and copy it in with \`pct push\` ([operations.md]($docs/operations.md#upgrading-by-hand)). API clients written for a release before 0.6.0 need the new client file \`dms_client.py\` and the settings \`DMS_URL\`, \`DMS_TOKEN\`, \`DMS_CA\`; existing tokens keep working.
 
           Coming from 0.1 (plain HTTP), this also sets up HTTPS and prints the new address and the root certificate's fingerprint; clients must then use \`https://<name>\` and trust that root ([api.md]($docs/api.md), [https.md]($docs/https.md)).
 
@@ -273,7 +275,7 @@ jobs:
 
           \`\`\`sh
           pct create <ctid> local:vztmpl/$TEMPLATE_FILE --hostname dms --unprivileged 1 --features nesting=1 --cores 2 --memory 2048 --swap 512 --rootfs local-lvm:16 --net0 name=eth0,bridge=vmbr0,ip=dhcp --password
-          pct set <ctid> -mp0 /mnt/pve/nas/docwiki,mp=/data
+          pct set <ctid> -mp0 /mnt/pve/nas/dms,mp=/data
           pct start <ctid>
           pct exec <ctid> -- cat /etc/motd
           \`\`\`

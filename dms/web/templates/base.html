@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}DMS{% endblock %}</title>
+  <link rel="stylesheet" href="/static/app.css">
+  <link rel="stylesheet" href="/static/dms.css">
+  <script src="/static/theme.js"></script>
+  <script src="/static/shell.js" defer></script>
+  <script src="/static/htmx.min.js" defer></script>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <nav aria-label="Main">
+      <div class="top">
+        <a class="brand" href="/"><span class="brand-full">DMS</span><span class="brand-short">D</span></a>
+        <button class="icon-button collapse-toggle" type="button" aria-label="Collapse the sidebar" title="Collapse the sidebar to icons">
+          <svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6" /></svg>
+        </button>
+        <button class="icon-button menu-toggle" type="button" aria-label="Menu" title="Show the menu" aria-expanded="false">
+          <svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
+        </button>
+      </div>
+      <div class="links">
+        <ul>
+            <li><a href="/" title="Search" {% if request.url.path == "/" or request.url.path.startswith("/documents") %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6" /><path d="M20 20l-4.5-4.5" /></svg><span class="label">Search</span></a></li>
+            <li><a href="/ask" title="Ask" {% if request.url.path.startswith("/ask") %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24"><path d="M4 5h16v11H10l-5 4v-4H4z" /></svg><span class="label">Ask</span></a></li>
+            <li><a href="/upload" title="Upload" {% if request.url.path == "/upload" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24"><path d="M12 16V4M7 9l5-5 5 5M4 20h16" /></svg><span class="label">Upload</span></a></li>
+            <li><a href="/review" title="Review" {% if request.url.path == "/review" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24"><path d="M5 4h14v16H5zM9 12l2 2 4-4" /></svg><span class="label">Review{% if review_count %} <span class="count">{{ review_count }}</span>{% endif %}</span></a></li>
+            <li><a href="/status" title="Status" {% if request.url.path == "/status" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24"><path d="M3 12h4l3-7 4 14 3-7h4" /></svg><span class="label">Status</span></a></li>
+        </ul>
+        <ul class="bottom">
+            <li><a href="/settings" title="Settings" {% if request.url.path == "/settings" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3" /><path d="M19 12a7 7 0 0 0-.1-1.2l2-1.6-2-3.4-2.4 1a7 7 0 0 0-2-1.2L14 3h-4l-.5 2.6a7 7 0 0 0-2 1.2l-2.4-1-2 3.4 2 1.6a7 7 0 0 0 0 2.4l-2 1.6 2 3.4 2.4-1a7 7 0 0 0 2 1.2L10 21h4l.5-2.6a7 7 0 0 0 2-1.2l2.4 1 2-3.4-2-1.6c.07-.4.1-.8.1-1.2z" /></svg><span class="label">Settings</span></a></li>
+            <li><a href="/updates" title="Updates" {% if request.url.path == "/updates" %}aria-current="page"{% endif %}><svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4" /></svg><span class="label">Updates</span></a></li>
+          <li><button class="link theme-toggle" type="button" title="Theme"><svg viewBox="0 0 24 24"></svg><span class="label">Theme</span></button></li>
+          {% if auth_enabled %}
+          <li><form method="post" action="/logout"><button class="link" type="submit" title="Log out"><svg viewBox="0 0 24 24"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" /></svg><span class="label">Log out</span></button></form></li>
+          {% endif %}
+        </ul>
+      </div>
+    </nav>
+  </aside>
+  <div class="window">
+    <main class="{% block main_class %}{% endblock %}">
+      {% if not nas.ok %}
+      <div class="notice error" role="alert">
+        <strong>NAS unavailable.</strong> {{ nas.reason }}.
+        Search still works; scans can't be shown and new documents wait until it is back.
+        <a href="/status">Details</a>
+      </div>
+      {% endif %}
+      {% if claude.code == "cap" %}
+      <div class="notice warn" role="alert">
+        <strong>Claude is paused: this month's spend cap is reached</strong> (${{ "%.2f"|format(claude.spent) }} of ${{ "%.2f"|format(claude.cap) }}).
+        OCR and search carry on; new documents wait for summaries until next month, or until you raise
+        <code>DMS_MONTHLY_SPEND_CAP_USD</code> in <code>{{ env_file }}</code>. <a href="/status">Details</a>
+      </div>
+      {% elif claude.code == "no_key" %}
+      <div class="notice plain">
+        Running with Tesseract only. To have Claude read hard pages and fill in titles, dates and summaries, put your API key
+        after <code>ANTHROPIC_API_KEY=</code> in <code>{{ env_file }}</code>, then
+        <code>systemctl restart dms-web dms-worker</code>.
+      </div>
+      {% endif %}
+      {% if flash %}<div class="notice ok" role="status">{{ flash }}</div>{% endif %}
+      {% block content %}{% endblock %}
+    </main>
+  </div>
+</div>
+</body>
+</html>

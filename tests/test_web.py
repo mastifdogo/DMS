@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import pytest
 
-from docwiki import auth, config, db, index, ingest, worker
+from dms import auth, config, db, index, ingest, worker
 
 from .conftest import FIXTURES, drop
 
@@ -114,7 +114,7 @@ def test_files_are_served_only_from_the_data_dir(env, conn, client):
     (env.originals_dir / "b.pdf").write_bytes(b"%PDF-1.4 original")
     assert client.get(f"/documents/{doc_id}/original").content == b"%PDF-1.4 original"
     assert client.get(f"/documents/{doc_id}/archive").status_code == 404
-    conn.execute("UPDATE documents SET original_path = '../local/docwiki.db'")
+    conn.execute("UPDATE documents SET original_path = '../local/dms.db'")
     assert client.get(f"/documents/{doc_id}/original").status_code == 404
 
 
@@ -128,9 +128,9 @@ def test_cross_site_post_is_refused(env, conn, client):
 def auth_client(env, monkeypatch):
     from fastapi.testclient import TestClient
 
-    from docwiki.web.app import create_app
+    from dms.web.app import create_app
 
-    monkeypatch.delenv("DOCWIKI_AUTH_DISABLED")
+    monkeypatch.delenv("DMS_AUTH_DISABLED")
     config.reset_settings()
     conn = db.connect(env.db_path)
     auth.set_password(conn, "admin", "generated-password", must_change=True)

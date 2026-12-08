@@ -8,7 +8,7 @@ import threading
 
 import pytest
 
-from docwiki import config, db, ingest, jobs, storage, worker
+from dms import config, db, ingest, jobs, storage, worker
 
 from .conftest import FIXTURES, drop
 
@@ -34,7 +34,7 @@ def test_missing_data_dir_is_reported(no_data):
 def test_unmounted_data_dir_is_refused_and_untouched(env, monkeypatch):
     """In the container /data must be a mount. An empty directory there is the
     container's own disk, and nothing may be written to it."""
-    monkeypatch.setenv("DOCWIKI_REQUIRE_MOUNT", "1")
+    monkeypatch.setenv("DMS_REQUIRE_MOUNT", "1")
     config.reset_settings()
     settings = config.get_settings()
     status = storage.check_data(settings)
