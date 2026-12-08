@@ -1,7 +1,8 @@
 # DocWiki
 
-A self-hosted personal wiki that turns scanned documents (PDFs, photos,
-images) into searchable, organised pages. Tesseract does the OCR locally; the
+A self-hosted document archive that turns scans (PDFs, photos, images) into
+searchable, catalogued documents, and serves them to a separate wiki through
+an API. Tesseract does the OCR locally; the
 Claude API (optional) cleans up text, reads hard pages, fills in metadata and
 answers questions. It ships as a Proxmox LXC template.
 
