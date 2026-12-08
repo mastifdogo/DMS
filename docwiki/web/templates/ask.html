@@ -1,0 +1,70 @@
+{% extends "base.html" %}
+{% block title %}Ask · DocWiki{% endblock %}
+{% block content %}
+<h1>Ask</h1>
+{% if error %}<p class="note bad" role="alert">{{ error }}</p>{% endif %}
+<form class="ask" method="post" action="/ask" hx-post="/ask" hx-disabled-elt="find button" hx-indicator="find .working">
+  <textarea name="question" rows="2" required maxlength="1000" placeholder="What did the water company charge in March?" aria-label="Question" {% if not item %}autofocus{% endif %}>{{ item.question if item else "" }}</textarea>
+  <div class="actions"><button class="primary">Ask</button>
+    <span class="working hint">Searching your documents and asking Claude…</span></div>
+</form>
+<p class="hint">
+  {% if claude.code == "no_key" %}Without an API key this shows the documents that match your question; Claude does not answer.
+  {% elif claude.code == "cap" %}Claude is paused (spend cap), so this shows the documents that match your question.
+  {% else %}Claude gets the few documents that best match your question, answers from those alone, and says so when the answer is not there. Documents tagged <code>local_only</code> are never sent.{% endif %}
+</p>
+
+{% if item %}
+<section class="answer" aria-label="Answer">
+  {% if item.status == "answered" %}
+    <div class="prose">{{ answer_html }}</div>
+  {% elif item.status == "not_found" %}
+    <p class="note warn"><strong>Not found in your documents.</strong></p>
+    {% if item.answer %}<div class="prose">{{ answer_html }}</div>{% endif %}
+  {% elif item.status == "no_match" %}
+    <p class="note warn"><strong>Not found.</strong> No document that may be sent to Claude matches the words of this question, so nothing was sent and there is no answer. Try the words the document itself would use.</p>
+  {% elif item.status == "documents_only" %}
+    <p class="note warn"><strong>Claude did not answer:</strong> {{ item.note }}. These documents match your question.</p>
+  {% elif item.status == "refused" %}
+    <p class="note warn"><strong>Claude declined to answer this question.</strong> The documents that matched are below.</p>
+  {% else %}
+    <p class="note bad"><strong>No answer.</strong> {{ item.note }}</p>
+  {% endif %}
+  {% if item.status == "answered" and item.note %}<p class="note warn">{{ item.note }}</p>{% endif %}
+  {% if item.withheld %}<p class="hint">{{ item.withheld }} matching document{{ "s are" if item.withheld != 1 else " is" }} <code>local_only</code> and {{ "were" if item.withheld != 1 else "was" }} not sent to Claude. <a href="/?q={{ item.question|urlencode }}">Search</a> to see {{ "them" if item.withheld != 1 else "it" }}.</p>{% endif %}
+
+  {% if cited_docs %}
+  <h2>Sources</h2>
+  <ul class="plain">
+    {% for doc in cited_docs %}
+    <li><a href="/documents/{{ doc.id }}">{{ doc.title }}</a>
+      <span class="meta">document {{ doc.id }} · {{ doc.document_date or doc.created_at[:10] }}{% if doc.correspondent %} · {{ doc.correspondent }}{% endif %}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  {% if other_docs %}
+  <h2>{{ "Also read, not cited" if item.status == "answered" else ("Documents that matched" if item.status in ("documents_only", "refused", "error") else "Documents Claude read") }}</h2>
+  <ul class="plain">
+    {% for doc in other_docs %}
+    <li><a href="/documents/{{ doc.id }}">{{ doc.title }}</a>
+      <span class="meta">document {{ doc.id }} · {{ doc.document_date or doc.created_at[:10] }}{% if doc.correspondent %} · {{ doc.correspondent }}{% endif %}</span></li>
+    {% endfor %}
+  </ul>
+  {% endif %}
+  <p class="meta">Asked {{ item.created_at[:16]|replace("T", " ") }} UTC{% if item.model %} · {{ item.model }}{% endif %}</p>
+</section>
+{% endif %}
+
+{% if history %}
+<h2>Earlier questions</h2>
+<ul class="plain history">
+  {% for past in history %}
+  <li {% if item and past.id == item.id %}aria-current="true"{% endif %}>
+    <a href="/ask/{{ past.id }}">{{ past.question }}</a>
+    {% if past.status in ("not_found", "no_match") %}<span class="badge">not found</span>{% elif past.status != "answered" %}<span class="badge low">no answer</span>{% endif %}
+    <form method="post" action="/ask/{{ past.id }}/delete"><button class="link" aria-label="Delete this question">delete</button></form>
+  </li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endblock %}

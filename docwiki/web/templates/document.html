@@ -53,9 +53,18 @@
           {% set values = entities|selectattr("type", "equalto", kind)|map(attribute="value")|list %}
           {% if values %}<dt>{{ label }}</dt><dd>{{ values|join(" · ") }}</dd>{% endif %}
         {% endfor %}
-        {% if suggested_links %}<dt>Suggested wiki pages</dt><dd>{{ suggested_links|join(" · ") }}</dd>{% endif %}
+        {% if suggested_links %}<dt>Suggested wiki pages</dt>
+        <dd>{% for name, existing in suggested_links %}{% if not loop.first %} · {% endif %}
+          {%- if existing %}<a class="wl" href="/wiki/{{ existing.id }}">{{ name }}</a>
+          {%- else %}<a class="wl new" href="/wiki/new?title={{ name|urlencode }}&amp;doc={{ doc.id }}" title="Create this page">{{ name }}</a>{% endif %}
+        {%- endfor %}</dd>{% endif %}
       </dl>
     </details>
+    {% endif %}
+    {% if wiki_backlinks %}
+    <p class="backlinks">On wiki pages:
+      {% for page in wiki_backlinks %}<a href="/wiki/{{ page.id }}">{{ page.title }}</a>{{ " (draft)" if page.is_draft else "" }}{{ ", " if not loop.last else "" }}{% endfor %}
+    </p>
     {% endif %}
 
     <div class="text-head">

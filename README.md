@@ -5,13 +5,12 @@ images) into searchable, organised pages. Tesseract does the OCR locally; the
 Claude API (optional) cleans up text, reads hard pages, fills in metadata and
 answers questions. It ships as a Proxmox LXC template.
 
-**Status: milestone 2 of 5.** Working now: ingest from a watched folder or by
+**Status: milestone 3 of 5.** Working now: ingest from a watched folder or by
 upload, text extraction (PDF text layer, otherwise OCRmyPDF/Tesseract),
-searchable PDF/A archive copies, full-text search, the web interface, and the
-Claude steps: reading low-confidence pages from the scan, filling in title,
-date, correspondent, type, tags and entities, a review queue, a monthly spend
-cap, and batch import. Not yet built: wiki pages, the Ask page, the LXC
-template and the release workflow.
+searchable PDF/A archive copies, full-text search, the Claude steps (reading
+low-confidence pages, catalogue details, review queue, spend cap, batch
+import), wiki pages, and the Ask page. Not yet built: the LXC template and the
+release workflow.
 
 ## Run it locally
 
@@ -74,6 +73,28 @@ documents wait; once a key is set they are picked up on their own.
   price; results arrive within a day.
 - **Prompts** are files in `prompts/`, named `<name>.v<N>.md`. To change one,
   add the next version; the number is recorded with each call.
+
+## Wiki and Ask
+
+- **Wiki pages** are Markdown. `[[doc:123]]` links a document (the number is
+  in its address), `[[Page title]]` links another page, and
+  `[[target|words to show]]` changes the link text. Each page lists the pages
+  that link to it; each document lists the pages it appears on. A link to a
+  page that does not exist yet is shown dashed and opens the form to write it.
+  HTML typed into a page is shown as text, not run.
+- **Drafts.** On the Wiki page, Claude can write a summary page for one tag
+  or one correspondent from the documents that carry it. It is saved as a
+  draft, marked as such, until you keep or discard it, and it never replaces
+  a page you wrote. Links to documents Claude was not given are removed.
+- **Ask.** A question is matched against the documents with the full-text
+  index (no embeddings); the best eight go to the strong model, which answers
+  from those alone and cites them. When they do not hold the answer it says
+  "not found". When nothing matches, nothing is sent. Questions and answers
+  are kept in a history on the same page; reloading an answer does not ask
+  again.
+- `local_only` documents are left out of drafts and questions, and the page
+  says how many were held back. Both features stop at the spend cap and need
+  an API key; without one, Ask still lists the matching documents.
 
 ## Tests
 

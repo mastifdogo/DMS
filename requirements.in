@@ -9,3 +9,4 @@ pillow
 pillow-heif
 anthropic
 pydantic
+markdown-it-py

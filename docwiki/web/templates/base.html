@@ -13,6 +13,8 @@
   {% if user %}
   <nav>
     <a href="/" {% if request.url.path == "/" %}aria-current="page"{% endif %}>Search</a>
+    <a href="/ask" {% if request.url.path.startswith("/ask") %}aria-current="page"{% endif %}>Ask</a>
+    <a href="/wiki" {% if request.url.path.startswith("/wiki") %}aria-current="page"{% endif %}>Wiki</a>
     <a href="/upload" {% if request.url.path == "/upload" %}aria-current="page"{% endif %}>Upload</a>
     <a href="/review" {% if request.url.path == "/review" %}aria-current="page"{% endif %}>Review{% if review_count %} <span class="count">{{ review_count }}</span>{% endif %}</a>
     <a href="/status" {% if request.url.path == "/status" %}aria-current="page"{% endif %}>Status</a>

@@ -1,3 +1,11 @@
+{% if wiki_hits %}
+<ul class="wiki-hits" aria-label="Wiki pages">
+  {% for hit in wiki_hits %}
+  <li><a href="/wiki/{{ hit.id }}">{{ hit.title }}</a> <span class="badge">wiki{{ " draft" if hit.is_draft else "" }}</span>
+    <span class="snippet">{{ hit.snippet|highlight }}</span></li>
+  {% endfor %}
+</ul>
+{% endif %}
 {% if not results %}
   <p class="empty">
     {% if q or filters.tag or filters.doc_type or filters.correspondent or filters.date_from or filters.date_to %}

@@ -20,7 +20,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 import json
 
-from .. import __version__, auth, claude_steps, db, index, ingest, jobs, review, spend, storage
+from .. import __version__, ask, auth, claude, claude_steps, db, index, ingest, jobs, review, spend, storage, wiki
 from ..config import get_settings
 
 HERE = Path(__file__).parent
@@ -60,6 +60,7 @@ def render(request: Request, name: str, status_code: int = 200, **context) -> HT
     context.setdefault("flash", request.session.pop("flash", None))
     context.setdefault("threshold", settings.confidence_threshold)
     context.setdefault("env_file", settings.env_file)
+    context.setdefault("model_strong", settings.model_strong)
     if "claude" not in context or "review_count" not in context:
         conn = db.connect()
         try:
@@ -192,6 +193,7 @@ def create_app() -> FastAPI:
         context = dict(
             q=q, filters=filters, results=rows[:PAGE_SIZE], has_more=len(rows) > PAGE_SIZE, page=page,
             tags_by_doc={row["id"]: ingest.get_tags(conn, row["id"]) for row in rows[:PAGE_SIZE]},
+            wiki_hits=wiki.search(conn, index.build_match(q)) if page == 1 else [],
         )
         if request.headers.get("HX-Request"):
             return render(request, "_results.html", **context)
@@ -273,7 +275,9 @@ def create_app() -> FastAPI:
         return render(request, "document.html", doc=doc, pages=pages, tags=ingest.get_tags(conn, document_id),
                       has_corrected=any(page["corrected_text"] for page in pages), saved=False,
                       entities=json.loads(doc["entities"] or "[]"),
-                      suggested_links=json.loads(doc["suggested_links"] or "[]"),
+                      suggested_links=[(name, wiki.by_title(conn, name))
+                                       for name in json.loads(doc["suggested_links"] or "[]")],
+                      wiki_backlinks=wiki.pages_linking_to_document(conn, document_id),
                       review_reasons=[r for r in (doc["review_reason"] or "").split("\n") if r])
 
     @app.get("/documents/{document_id}/status")
@@ -396,6 +400,141 @@ def create_app() -> FastAPI:
                 raise HTTPException(500, "Could not render the page")
             rendered.replace(target)
         return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+
+    # ---- wiki --------------------------------------------------------------
+
+    def get_wiki_page(conn: sqlite3.Connection, page_id: int) -> sqlite3.Row:
+        page = wiki.get(conn, page_id)
+        if page is None:
+            raise HTTPException(404, "No such wiki page")
+        return page
+
+    @app.get("/wiki")
+    def wiki_index(request: Request, conn=Depends(get_conn)):
+        pages = conn.execute("SELECT id, title, is_draft, draft_source, updated_at FROM wiki_pages"
+                             " ORDER BY title").fetchall()
+        return render(
+            request, "wiki_index.html",
+            pages=[page for page in pages if not page["is_draft"]],
+            drafts=[page for page in pages if page["is_draft"]],
+            wanted=wiki.wanted(conn),
+            all_tags=[r[0] for r in conn.execute(
+                "SELECT name FROM tags WHERE name != ? ORDER BY name", (ingest.LOCAL_ONLY,))],
+            all_correspondents=[r[0] for r in conn.execute(
+                "SELECT DISTINCT correspondent FROM documents WHERE correspondent != '' ORDER BY 1")],
+        )
+
+    @app.get("/wiki/new")
+    def wiki_new(request: Request, title: str = "", doc: int | None = None, conn=Depends(get_conn)):
+        existing = wiki.by_title(conn, title) if title.strip() else None
+        if existing is not None:
+            return RedirectResponse(f"/wiki/{existing['id']}", status_code=303)
+        body = f"- [[doc:{doc}]]\n" if doc and conn.execute(
+            "SELECT 1 FROM documents WHERE id = ?", (doc,)).fetchone() else ""
+        return render(request, "wiki_edit.html", page=None, title=" ".join(title.split()), body=body, error=None)
+
+    @app.post("/wiki/new")
+    def wiki_create(request: Request, title: str = Form(""), body: str = Form(""), conn=Depends(get_conn)):
+        try:
+            page_id = wiki.save(conn, title=title, body=body)
+        except wiki.WikiError as exc:
+            return render(request, "wiki_edit.html", status_code=400, page=None, title=title, body=body,
+                          error=str(exc))
+        return RedirectResponse(f"/wiki/{page_id}", status_code=303)
+
+    @app.post("/wiki/preview")
+    def wiki_preview(body: str = Form(""), conn=Depends(get_conn)):
+        return HTMLResponse(wiki.render(conn, body))
+
+    @app.post("/wiki/draft")
+    def wiki_draft(request: Request, kind: str = Form(""), tag: str = Form(""), correspondent: str = Form(""),
+                   conn=Depends(get_conn)):
+        """Claude writes a summary page from the documents with one tag or
+        correspondent. It is saved as a draft for the owner to check."""
+        try:
+            page_id = wiki.draft(conn, kind, tag if kind == "tag" else correspondent)
+        except wiki.WikiError as exc:
+            request.session["flash"] = str(exc)
+            return redirect(request, "/wiki")
+        except claude.ClaudeError as exc:
+            request.session["flash"] = f"No draft was written: {exc}."
+            return redirect(request, "/wiki")
+        return redirect(request, f"/wiki/{page_id}")
+
+    @app.get("/wiki/{page_id}")
+    def wiki_page(request: Request, page_id: int, conn=Depends(get_conn)):
+        page = get_wiki_page(conn, page_id)
+        return render(request, "wiki_page.html", page=page, html=wiki.render(conn, page["body"]),
+                      backlinks=wiki.pages_linking_to_page(conn, page["title"], exclude_id=page_id),
+                      documents=wiki.documents_on_page(conn, page_id))
+
+    @app.get("/wiki/{page_id}/edit")
+    def wiki_edit(request: Request, page_id: int, conn=Depends(get_conn)):
+        page = get_wiki_page(conn, page_id)
+        return render(request, "wiki_edit.html", page=page, title=page["title"], body=page["body"], error=None)
+
+    @app.post("/wiki/{page_id}")
+    def wiki_save(request: Request, page_id: int, title: str = Form(""), body: str = Form(""),
+                  publish: str = Form(""), conn=Depends(get_conn)):
+        page = get_wiki_page(conn, page_id)
+        try:
+            wiki.save(conn, page_id=page_id, title=title, body=body, is_draft=False if publish else None)
+        except wiki.WikiError as exc:
+            return render(request, "wiki_edit.html", status_code=400, page=page, title=title, body=body,
+                          error=str(exc))
+        return RedirectResponse(f"/wiki/{page_id}", status_code=303)
+
+    @app.post("/wiki/{page_id}/publish")
+    def wiki_publish(request: Request, page_id: int, conn=Depends(get_conn)):
+        get_wiki_page(conn, page_id)
+        wiki.publish(conn, page_id)
+        return redirect(request, f"/wiki/{page_id}")
+
+    @app.post("/wiki/{page_id}/delete")
+    def wiki_delete(request: Request, page_id: int, conn=Depends(get_conn)):
+        page = get_wiki_page(conn, page_id)
+        wiki.delete(conn, page_id)
+        request.session["flash"] = f"Deleted “{page['title']}”."
+        return redirect(request, "/wiki")
+
+    # ---- ask ---------------------------------------------------------------
+
+    def answer_context(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+        retrieved, cited = json.loads(row["retrieved"]), set(json.loads(row["cited"]))
+        docs = {doc["id"]: doc for doc in conn.execute(
+            f"SELECT * FROM documents WHERE id IN ({','.join('?' * len(retrieved))})", retrieved)} if retrieved else {}
+        ordered = [docs[i] for i in retrieved if i in docs]
+        return dict(item=row, answer_html=wiki.render(conn, row["answer"]),
+                    cited_docs=[doc for doc in ordered if doc["id"] in cited],
+                    other_docs=[doc for doc in ordered if doc["id"] not in cited])
+
+    def recent_questions(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+        return conn.execute("SELECT id, question, status, created_at FROM questions ORDER BY id DESC LIMIT 30").fetchall()
+
+    @app.get("/ask")
+    def ask_page(request: Request, conn=Depends(get_conn)):
+        return render(request, "ask.html", item=None, history=recent_questions(conn), error=None)
+
+    @app.post("/ask")
+    def ask_question(request: Request, question: str = Form(""), conn=Depends(get_conn)):
+        if not question.strip():
+            return render(request, "ask.html", status_code=400, item=None, history=recent_questions(conn),
+                          error="Type a question first.")
+        result = ask.ask(conn, question)
+        # A redirect, so reloading the page shows the stored answer instead of asking (and paying) again.
+        return redirect(request, f"/ask/{result.question_id}")
+
+    @app.get("/ask/{question_id}")
+    def ask_answer(request: Request, question_id: int, conn=Depends(get_conn)):
+        row = conn.execute("SELECT * FROM questions WHERE id = ?", (question_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "No such question")
+        return render(request, "ask.html", history=recent_questions(conn), error=None, **answer_context(conn, row))
+
+    @app.post("/ask/{question_id}/delete")
+    def ask_delete(request: Request, question_id: int, conn=Depends(get_conn)):
+        conn.execute("DELETE FROM questions WHERE id = ?", (question_id,))
+        return redirect(request, "/ask")
 
     # ---- status ------------------------------------------------------------
 

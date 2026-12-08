@@ -1,0 +1,62 @@
+{% extends "base.html" %}
+{% block title %}Wiki · DocWiki{% endblock %}
+{% block content %}
+<div class="doc-head"><h1>Wiki</h1><a class="button" href="/wiki/new">New page</a></div>
+
+{% if drafts %}
+<h2>Drafts by Claude, waiting for you</h2>
+<ul class="plain">
+  {% for page in drafts %}
+  <li><a href="/wiki/{{ page.id }}">{{ page.title }}</a> <span class="badge low">draft</span>
+    <span class="meta">{{ page.draft_source }} · {{ page.updated_at[:10] }}</span></li>
+  {% endfor %}
+</ul>
+{% endif %}
+
+<h2>Pages</h2>
+{% if pages %}
+<ul class="plain columns">
+  {% for page in pages %}<li><a href="/wiki/{{ page.id }}">{{ page.title }}</a></li>{% endfor %}
+</ul>
+{% else %}
+<p class="empty">No pages yet. Write one, or have Claude draft a summary of everything under one tag or from one correspondent.</p>
+{% endif %}
+
+{% if wanted %}
+<h2>Linked to, but not written yet</h2>
+<ul class="plain columns">
+  {% for item in wanted %}<li><a class="wl new" href="/wiki/new?title={{ item.title|urlencode }}">{{ item.title }}</a></li>{% endfor %}
+</ul>
+{% endif %}
+
+<h2>Draft a summary page with Claude</h2>
+{% if not all_tags and not all_correspondents %}
+<p class="hint">Once documents have tags or correspondents, Claude can summarise each of them on a page.</p>
+{% else %}
+<div class="cards">
+  {% if all_tags %}
+  <form class="card stack" method="post" action="/wiki/draft" hx-post="/wiki/draft" hx-disabled-elt="find button" hx-indicator="find .working">
+    <input type="hidden" name="kind" value="tag">
+    <label>Everything tagged
+      <select name="tag">{% for name in all_tags %}<option>{{ name }}</option>{% endfor %}</select></label>
+    <div class="actions"><button {% if not claude.usable %}disabled{% endif %}>Draft page</button>
+      <span class="working hint">Claude is reading and writing. This can take a minute.</span></div>
+  </form>
+  {% endif %}
+  {% if all_correspondents %}
+  <form class="card stack" method="post" action="/wiki/draft" hx-post="/wiki/draft" hx-disabled-elt="find button" hx-indicator="find .working">
+    <input type="hidden" name="kind" value="correspondent">
+    <label>Everything from
+      <select name="correspondent">{% for name in all_correspondents %}<option>{{ name }}</option>{% endfor %}</select></label>
+    <div class="actions"><button {% if not claude.usable %}disabled{% endif %}>Draft page</button>
+      <span class="working hint">Claude is reading and writing. This can take a minute.</span></div>
+  </form>
+  {% endif %}
+</div>
+<p class="hint">
+  {% if claude.code == "no_key" %}Needs an API key (see the note at the top).
+  {% elif claude.code == "cap" %}Paused: this month's spend cap is reached.
+  {% else %}The page is saved as a draft for you to check; nothing is published on its own. Documents tagged <code>local_only</code> are never sent. Uses {{ model_strong }}.{% endif %}
+</p>
+{% endif %}
+{% endblock %}
