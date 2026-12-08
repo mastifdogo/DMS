@@ -126,6 +126,11 @@ pct exec <ctid> -- cat /etc/motd
 The last one shows the address, the **root certificate's fingerprint**, and
 where the first password is (`/root/docwiki-admin-password`).
 
+At first boot the container also asks GitHub for the newest DocWiki release
+and installs it if the template is older, so DocWiki may restart once in the
+first minutes. Later updates: Status → Updates, see
+[operations.md](operations.md#updates).
+
 ## 8. Trust the certificate, then log in
 
 On your computer: download `http://dms.lan/ca.crt`, compare its fingerprint

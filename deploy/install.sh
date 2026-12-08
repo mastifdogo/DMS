@@ -32,7 +32,17 @@ for f in docwiki/cli.py prompts requirements.lock deploy/packages.txt deploy/doc
 	[ -e "$src/$f" ] || die "$src/$f is missing: run this from an unpacked release"
 done
 
-if [ "${INSTALL_PACKAGES:-0}" = 1 ]; then
+# INSTALL_PACKAGES=1: always. =auto (the updater): only when this release
+# needs a Debian package that is not installed yet, so an ordinary update
+# does not depend on Debian's servers.
+want_packages=${INSTALL_PACKAGES:-0}
+if [ "$want_packages" = auto ]; then
+	want_packages=0
+	for pkg in $(grep -v '^#' "$src/deploy/packages.txt"); do
+		dpkg-query -W -f='${Status}' "$pkg" 2>/dev/null | grep -q "install ok installed" || { want_packages=1; log "this release needs the Debian package $pkg"; }
+	done
+fi
+if [ "$want_packages" = 1 ]; then
 	log "installing Debian packages"
 	export DEBIAN_FRONTEND=noninteractive
 	apt-get update -q
@@ -61,6 +71,9 @@ rm -rf "$PREFIX/docwiki" "$PREFIX/prompts"
 cp -R "$src/docwiki" "$src/prompts" "$PREFIX/"
 install -m 0644 "$src/requirements.lock" "$PREFIX/requirements.lock"
 install -m 0644 "$src/deploy/docwiki.env.example" "$PREFIX/docwiki.env.example"
+# The installed version, as a release tag: the updater compares it with GitHub's.
+echo "v$(sed -n 's/^__version__ = "\(.*\)"$/\1/p' "$src/docwiki/__init__.py")" >"$PREFIX/VERSION"
+grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+' "$PREFIX/VERSION" || die "could not tell the version from docwiki/__init__.py"
 find "$PREFIX/docwiki" -name __pycache__ -type d -prune -exec rm -rf {} +
 
 # Rebuilt only when the lock file changed, so an upgrade that only changes
@@ -98,7 +111,21 @@ install -d -m 0750 -o "$APP" -g "$APP" "$STATE_DIR" "$STATE_DIR/work"
 
 # --- First-boot setup and systemd units ---------------------------------------------
 install -m 0755 "$src/deploy/docwiki-firstboot.sh" /usr/local/sbin/docwiki-firstboot
-units="docwiki-firstboot.service docwiki-web.service docwiki-worker.service docwiki-backup.service docwiki-backup.timer"
+# The updater: a root program that installs new releases from GitHub. The app
+# only asks for a check (a file in update-config, which it owns) and reads
+# the result (status.json in update-status, which only root writes).
+install -m 0755 "$src/deploy/docwiki-update.sh" /usr/local/sbin/docwiki-update
+install -d -m 0750 -o "$APP" -g "$APP" "$STATE_DIR/update-config"
+install -d -m 0750 -o root -g "$APP" "$STATE_DIR/update-status"
+install -d -m 0700 -o root -g root "/var/cache/$APP-update"
+# Where releases come from. Root's file: the app cannot change it. A fork
+# sets DOCWIKI_UPDATE_REPO when installing; an existing choice is kept.
+if [ -n "${DOCWIKI_UPDATE_REPO:-}" ] || [ ! -s "$CONF_DIR/update-repo" ]; then
+	echo "${DOCWIKI_UPDATE_REPO:-mastifdogo/DMS}" >"$CONF_DIR/update-repo"
+fi
+chown root:"$APP" "$CONF_DIR/update-repo" && chmod 0644 "$CONF_DIR/update-repo"
+
+units="docwiki-firstboot.service docwiki-web.service docwiki-worker.service docwiki-backup.service docwiki-backup.timer docwiki-update.service docwiki-update.timer docwiki-update.path"
 for unit in $units; do
 	install -m 0644 "$src/deploy/systemd/$unit" "/etc/systemd/system/$unit"
 done
@@ -114,7 +141,8 @@ install -m 0644 "$src/deploy/systemd/caddy-docwiki.conf" /etc/systemd/system/cad
 install -d -m 0755 /etc/caddy/docwiki
 if command -v systemctl >/dev/null 2>&1; then
 	[ -d /run/systemd/system ] && systemctl daemon-reload
-	systemctl enable docwiki-firstboot.service docwiki-web.service docwiki-worker.service docwiki-backup.timer caddy.service >/dev/null 2>&1 ||
+	systemctl enable docwiki-firstboot.service docwiki-web.service docwiki-worker.service docwiki-backup.timer \
+		docwiki-update.timer docwiki-update.path caddy.service >/dev/null 2>&1 ||
 		log "WARNING: could not enable the systemd units"
 fi
 
@@ -126,6 +154,8 @@ if [ -f "$CONF_DIR/provisioned" ]; then
 	"/usr/local/bin/$APP" upgrade-tls
 	if [ -d /run/systemd/system ]; then
 		systemctl restart docwiki-web docwiki-worker
+		# Newly installed timers and the updater's trigger start without a reboot.
+		systemctl start docwiki-backup.timer docwiki-update.timer docwiki-update.path || true
 		log "upgraded and restarted. Check with: docwiki doctor"
 	fi
 elif [ -d /run/systemd/system ]; then

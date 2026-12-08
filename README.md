@@ -12,7 +12,8 @@ certificate once on each device ([docs/https.md](docs/https.md)).
 
 - Install on Proxmox: [docs/install-proxmox.md](docs/install-proxmox.md)
 - Trusting the certificate, names, rebuilds: [docs/https.md](docs/https.md)
-- Upgrades, backups, restore: [docs/operations.md](docs/operations.md)
+- Updates (DocWiki installs new releases from GitHub itself), backups, restore:
+  [docs/operations.md](docs/operations.md)
 - The API, for the wiki and other programs: [docs/api.md](docs/api.md)
 
 **What has been tested and what has not.** The template is built and checked
@@ -132,6 +133,13 @@ documents wait; once a key is set they are picked up on their own.
 .venv/bin/pip install --require-hashes -r requirements-dev.lock
 .venv/bin/python -m pytest
 ```
+
+```bash
+make test-update
+```
+
+The second one runs the updater (`deploy/docwiki-update.sh`) against a
+pretend GitHub on localhost: install, up to date, rollback, bad checksum.
 
 Tests marked `ocr` run the real Tesseract and OCRmyPDF and are skipped when
 those are not installed. `tests/make_fixtures.py` regenerates the sample

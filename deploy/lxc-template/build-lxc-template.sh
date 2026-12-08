@@ -22,7 +22,8 @@ APP_USER_UID=990 # fixed, so the NAS folder can be chown'ed for it on the host (
 BASE_PACKAGES=(systemd-sysv dbus login iproute2 iputils-ping ifupdown isc-dhcp-client openssh-server
 	ca-certificates curl less nano procps tzdata)
 # Units to enable in the image.
-UNITS=(docwiki-firstboot.service docwiki-web.service docwiki-worker.service docwiki-backup.timer caddy.service)
+UNITS=(docwiki-firstboot.service docwiki-web.service docwiki-worker.service docwiki-backup.timer caddy.service
+	docwiki-update.timer docwiki-update.path)
 # OCR languages whose data must be in the image.
 LANGS=(eng fra osd)
 # Files that must exist in the finished image; the build fails if one is missing.
@@ -30,7 +31,8 @@ REQUIRE=(usr/bin/login sbin/init usr/sbin/sshd usr/bin/tesseract usr/bin/ocrmypd
 	usr/bin/pdftotext usr/bin/gs usr/bin/unpaper usr/bin/pngquant usr/bin/sqlite3 usr/bin/caddy usr/bin/openssl
 	etc/systemd/system/caddy.service.d/docwiki.conf
 	opt/docwiki/venv/bin/python opt/docwiki/venv/bin/uvicorn opt/docwiki/prompts
-	usr/local/bin/docwiki usr/local/sbin/docwiki-firstboot)
+	usr/local/bin/docwiki usr/local/sbin/docwiki-firstboot usr/local/sbin/docwiki-update etc/docwiki/update-repo
+	opt/docwiki/VERSION)
 # Run inside the finished image as the service user: OCRs a generated page in
 # English and French, makes the searchable PDF and indexes it.
 SMOKE_TEST="/usr/local/bin/docwiki selftest"
@@ -199,6 +201,7 @@ in_root sh -c 'grep -q "^AmbientCapabilities=.*CAP_NET_BIND_SERVICE" /usr/lib/sy
 
 # No secrets, nothing that must be unique per container, and no caches.
 for f in etc/$APP/$APP.env etc/$APP/provisioned var/lib/$APP/$APP.db root/$APP-admin-password root/$APP-api-token \\
+	var/lib/$APP/update-config/run-now var/lib/$APP/update-config/auto var/lib/$APP/update-status/status.json \\
 	etc/caddy/docwiki/Caddyfile etc/caddy/docwiki/root.crt; do
 	[ ! -e "\$root/\$f" ] || { echo "the image must not contain /\$f" >&2; exit 1; }
 done

@@ -1,0 +1,112 @@
+"""The app's side of updating: it only writes request files and reads status.json."""
+
+from __future__ import annotations
+
+import json
+
+import pytest
+from fastapi.testclient import TestClient
+
+from docwiki import cli, updates
+from docwiki.web.app import create_app
+
+
+@pytest.fixture
+def updater(env):
+    """What the installer creates: the two folders next to the database."""
+    updates.config_dir(env).mkdir(parents=True)
+    updates.status_file(env).parent.mkdir(parents=True)
+    return env
+
+
+@pytest.fixture
+def client(env):
+    with TestClient(create_app()) as test_client:
+        yield test_client
+
+
+def write_status(env, **values):
+    base = {"state": "ok", "message": "Up to date (v0.2.1).", "current": "v0.2.1", "latest": "v0.2.1",
+            "installed": "", "started_at": "2026-12-08T03:00:00Z", "finished_at": "2026-12-08T03:00:02Z"}
+    updates.status_file(env).write_text(json.dumps(base | values))
+
+
+def test_without_an_updater_the_page_says_so_and_nothing_is_written(env, client):
+    assert not updates.available(env)
+    page = client.get("/status")
+    assert "No updater is installed" in page.text
+    assert "Check for updates now" not in page.text
+    assert client.post("/status/update-check", follow_redirects=False).status_code == 303
+    assert client.post("/status/update-auto", data={"auto": "on"}, follow_redirects=False).status_code == 303
+    assert not updates.config_dir(env).exists()
+
+
+def test_check_now_writes_only_an_empty_request_file(updater, client):
+    assert client.post("/status/update-check", follow_redirects=False).status_code == 303
+    files = list(updates.config_dir(updater).iterdir())
+    assert [f.name for f in files] == ["run-now"]
+    assert files[0].read_bytes() == b""
+    assert "asked, waiting for the updater" in client.get("/status").text
+
+
+def test_automatic_switch_writes_the_word_on_or_removes_the_file(updater, client):
+    auto = updates.config_dir(updater) / "auto"
+    client.post("/status/update-auto", data={"auto": "on"})
+    assert auto.read_text() == "on"
+    assert "Turn automatic updates off" in client.get("/status").text
+    client.post("/status/update-auto", data={"auto": "off"})
+    assert not auto.exists()
+    # Anything but "on" is off: the form cannot put another word in the file.
+    client.post("/status/update-auto", data={"auto": "v9.9.9; reboot"})
+    assert not auto.exists()
+    assert "Turn automatic updates on" in client.get("/status").text
+
+
+def test_status_page_shows_what_the_updater_reported(updater, client):
+    assert "never" in client.get("/status").text
+    write_status(updater, state="error", message="Update failed: checksum mismatch for <b>x</b>")
+    page = client.get("/status").text
+    assert "Update failed: checksum mismatch for &lt;b&gt;x&lt;/b&gt;" in page
+    assert "2026-12-08 03:00 UTC" in page
+
+
+@pytest.mark.parametrize("content", ["", "not json", "[1, 2]", '"text"'])
+def test_a_damaged_status_file_is_treated_as_no_report(updater, content):
+    updates.status_file(updater).write_text(content)
+    assert updates.status(updater) is None
+
+
+def test_status_fields_are_text_and_bounded(updater):
+    write_status(updater, message="x" * 5000, latest=None, extra="ignored")
+    report = updates.status(updater)
+    assert len(report["message"]) == 500
+    assert report["latest"] == ""
+    assert "extra" not in report
+
+
+def test_cli_update_reports_the_result(updater, monkeypatch, capsys):
+    def fake_sleep(_seconds):
+        # The root updater's part: take the request, write the result.
+        (updates.config_dir(updater) / "run-now").unlink(missing_ok=True)
+        write_status(updater, message="Installed v0.3.0 (was v0.2.1).", finished_at="2026-12-08T04:00:00Z")
+
+    monkeypatch.setattr("time.sleep", fake_sleep)
+    assert cli.main(["update"]) == 0
+    assert "Installed v0.3.0" in capsys.readouterr().out
+
+    def failing(_seconds):
+        (updates.config_dir(updater) / "run-now").unlink(missing_ok=True)
+        write_status(updater, state="error", message="Update failed: x", finished_at="2026-12-08T05:00:00Z")
+
+    monkeypatch.setattr("time.sleep", failing)
+    assert cli.main(["update"]) == 1
+
+
+def test_cli_update_auto_and_missing_updater(env, capsys):
+    assert cli.main(["update"]) == 1
+    assert "no updater" in capsys.readouterr().err
+    updates.config_dir(env).mkdir(parents=True)
+    assert cli.main(["update", "--auto", "on"]) == 0
+    assert updates.auto_on(env)
+    assert cli.main(["update", "--auto", "off"]) == 0
+    assert not updates.auto_on(env)

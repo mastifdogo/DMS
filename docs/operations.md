@@ -12,10 +12,62 @@ docwiki doctor
 journalctl -u docwiki-web -u docwiki-worker -u caddy -f
 ```
 
-## Upgrading to a new release
+## Updates
 
-Take a Proxmox snapshot or backup of the container first. Then, with `<tag>`
-the new release:
+DocWiki installs new releases from GitHub itself (since 0.2.1).
+
+- **In the browser:** Status → Updates → **Check for updates now**. If there
+  is a newer release it is installed at once; the page stops answering for
+  about a minute while DocWiki restarts.
+- **On the console:** `docwiki update` does the same and prints the result.
+- **Automatically:** off by default. Turn it on with the button on the Status
+  page or `docwiki update --auto on`; DocWiki then checks once a day, around
+  3 at night.
+- **A new container** asks for the newest release once, at first boot, so an
+  old template does not stay old.
+
+What an update does, in order: finds the newest published release of
+`mastifdogo/DMS` (pre-releases are skipped); downloads it and checks it
+against the release's `SHA256SUMS`; backs up the database to `/data/backups`;
+keeps a copy of the installed version; runs the release's installer; restarts
+DocWiki; and checks that it answers. If the installer fails or DocWiki does
+not answer within a minute, the copy is put back and the Status page says so.
+
+Things to know:
+
+- The container must reach `github.com` (and `pypi.org` or Debian's servers
+  when a release changes its Python or Debian packages).
+- **No backup, no update.** If the NAS folder is not mounted or not writable
+  the update stops before changing anything. `docwiki doctor` says what is
+  wrong.
+- Going back restores the program, not the database. A release that changes
+  the database layout says so in its notes; for those, take a Proxmox
+  snapshot first, which is the only complete way back. The backup the update
+  made is in `/data/backups` either way.
+- The app itself cannot choose what gets installed. It can only ask "check
+  now" and switch "automatic" on or off; a separate root program,
+  `/usr/local/sbin/docwiki-update`, does the rest, and takes the repository
+  from `/etc/docwiki/update-repo`, which only root can change.
+
+When it does not work:
+
+```bash
+journalctl -u docwiki-update --no-pager -n 50
+```
+
+```bash
+systemctl status docwiki-update.path docwiki-update.timer --no-pager
+```
+
+```bash
+cat /var/lib/docwiki/update-status/status.json
+```
+
+## Upgrading by hand
+
+Needed once for a container on 0.2.0 or older, which has no updater, and
+whenever the container cannot reach GitHub. Take a Proxmox snapshot or backup
+of the container first. Then, with `<tag>` the new release:
 
 ```bash
 cd /root && wget https://github.com/mastifdogo/DMS/releases/download/<tag>/docwiki-<tag>-linux-amd64.tar.gz

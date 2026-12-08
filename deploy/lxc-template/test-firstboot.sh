@@ -40,6 +40,23 @@ mount --bind /dev "$root/dev"
 [ ! -e "$root/var/lib/caddy/.local" ] || fail "the image contains /var/lib/caddy/.local"
 ok "no Caddy certificate authority in the image before first boot"
 
+# The updater is installed, has asked for nothing yet, and knows its version.
+[ -x "$root/usr/local/sbin/docwiki-update" ] || fail "no updater in the image"
+grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+' "$root/opt/docwiki/VERSION" || fail "no /opt/docwiki/VERSION"
+[ "$(cat "$root/etc/docwiki/update-repo")" = mastifdogo/DMS ] || fail "wrong /etc/docwiki/update-repo"
+[ "$(stat -c '%a %u' "$root/etc/docwiki/update-repo")" = "644 0" ] || fail "update-repo must be root's and not writable by others"
+[ -z "$(find "$root/var/lib/docwiki/update-config" "$root/var/lib/docwiki/update-status" -mindepth 1)" ] || fail "the image carries an update request or status"
+[ "$(stat -c '%a %u:%g' "$root/var/lib/docwiki/update-config")" = "750 990:990" ] || fail "update-config is not the service user's"
+[ "$(stat -c '%a %u:%g' "$root/var/lib/docwiki/update-status")" = "750 0:990" ] || fail "update-status must be writable by root only"
+[ "$(stat -c '%a %u' "$root/var/cache/docwiki-update")" = "700 0" ] || fail "the update cache is not root-only"
+for unit in docwiki-update.timer docwiki-update.path; do
+	[ -n "$(find "$root/etc/systemd/system" -type l -name "$unit")" ] || fail "$unit is not enabled"
+done
+if in_root runuser -u docwiki -- sh -c 'echo x >/var/lib/docwiki/update-status/status.json || echo x >/etc/docwiki/update-repo || echo x >/usr/local/sbin/docwiki-update' 2>/dev/null; then
+	fail "the service user can write the updater's status, repository or program"
+fi
+ok "updater installed: version $(cat "$root/opt/docwiki/VERSION"), units enabled, nothing asked for in the image"
+
 # 1. No NAS folder mounted: setup finishes, warns, and writes nothing to /data.
 out=$(in_root /usr/local/sbin/docwiki-firstboot 2>&1) || fail "first boot failed without /data: $out"
 grep -q "pct set <ctid> -mp0" <<<"$out" || fail "no host command in the warning: $out"
@@ -56,6 +73,12 @@ done
 ls "$root"/etc/ssh/ssh_host_*_key >/dev/null || fail "no SSH host keys"
 grep -q "docwiki-admin-password" "$root/etc/motd" || fail "motd does not say where the login is"
 ok "first boot without /data: warns, provisions, writes nothing to /data"
+[ -e "$root/var/lib/docwiki/update-config/run-now" ] || fail "first boot did not ask the updater for the newest release"
+[ "$(stat -c '%u' "$root/var/lib/docwiki/update-config/run-now")" = 990 ] || fail "run-now is not the service user's"
+rm -f "$root/var/lib/docwiki/update-config/run-now"
+in_root docwiki update --auto on >/dev/null && [ "$(cat "$root/var/lib/docwiki/update-config/auto")" = on ] || fail "docwiki update --auto on"
+in_root docwiki update --auto off >/dev/null && [ ! -e "$root/var/lib/docwiki/update-config/auto" ] || fail "docwiki update --auto off"
+ok "first boot asks the updater for the newest release; docwiki update --auto switches it"
 
 # HTTPS: the CA exists now, made in this "container"; the Caddyfile is valid.
 pki=$root/var/lib/caddy/.local/share/caddy/pki/authorities/local

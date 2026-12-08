@@ -20,7 +20,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 import json
 
-from .. import __version__, ask, auth, claude_steps, db, index, ingest, jobs, markup, review, spend, storage, tls
+from .. import __version__, ask, auth, claude_steps, db, index, ingest, jobs, markup, review, spend, storage, tls, updates
 from . import api, files, uploads
 from ..config import get_settings
 
@@ -391,6 +391,22 @@ def create_app() -> FastAPI:
 
     # ---- status ------------------------------------------------------------
 
+    @app.post("/status/update-check")
+    def update_check(request: Request):
+        if updates.available():
+            updates.request_check()
+            request.session["flash"] = ("Asked the updater to check GitHub. If there is a newer release it is "
+                                        "installed now and DocWiki restarts; reload this page in a minute.")
+        return redirect(request, "/status")
+
+    @app.post("/status/update-auto")
+    def update_auto(request: Request, auto: str = Form("")):
+        if updates.available():
+            updates.set_auto(auto == "on")
+            request.session["flash"] = ("Automatic updates are on: checked once a day." if auto == "on"
+                                        else "Automatic updates are off.")
+        return redirect(request, "/status")
+
     @app.get("/status")
     def status_page(request: Request, conn=Depends(get_conn)):
         settings = get_settings()
@@ -414,6 +430,7 @@ def create_app() -> FastAPI:
             consume=conn.execute("SELECT * FROM consume_seen ORDER BY path LIMIT 100").fetchall(),
             languages=[(lang, lang in installed) for lang in settings.languages],
             api_key_set=bool(settings.anthropic_api_key),
+            updates=updates.view(settings),
             tls=tls.info(settings), tls_served=tls.served(settings) if settings.behind_caddy else None,
             spend_rows=conn.execute(
                 "SELECT purpose, model, COUNT(*) AS calls, SUM(input_tokens) AS input_tokens,"

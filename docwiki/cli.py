@@ -441,6 +441,41 @@ def cmd_motd(args) -> int:
     return 0
 
 
+def cmd_update(args) -> int:
+    """Ask the root updater to check GitHub now, and wait for what it says."""
+    import time
+
+    from . import updates
+
+    settings = get_settings()
+    if not updates.available(settings):
+        print("no updater is installed on this machine", file=sys.stderr)
+        return 1
+    if args.auto:
+        updates.set_auto(args.auto == "on", settings)
+        print(f"automatic updates are {args.auto}")
+        return 0
+    before = (updates.status(settings) or {}).get("finished_at", "")
+    updates.request_check(settings)
+    print(f"installed: {updates.installed_version()}. Asked the updater to check github.com/{updates.repository()} ...")
+    deadline = time.monotonic() + 1800
+    shown = ""
+    while time.monotonic() < deadline:
+        time.sleep(2)
+        try:
+            now = updates.status(settings)
+        except OSError:
+            now = None
+        if now and now["message"] != shown and (now["state"] == "running" or now["finished_at"] != before):
+            shown = now["message"]
+            print(shown)
+        if now and now["state"] in ("ok", "error") and now["finished_at"] != before and not updates.pending(settings):
+            return 0 if now["state"] == "ok" else 1
+    print("the updater did not report back. Check: systemctl status docwiki-update.path docwiki-update.service; "
+          "journalctl -u docwiki-update", file=sys.stderr)
+    return 1
+
+
 def cmd_openapi(args) -> int:
     """The API's description, as attached to each release."""
     import json
@@ -691,6 +726,10 @@ def main(argv: list[str] | None = None) -> int:
     motd.set_defaults(func=cmd_motd)
 
     sub.add_parser("openapi", help="print the API's OpenAPI description").set_defaults(func=cmd_openapi)
+
+    update = sub.add_parser("update", help="install the newest release from GitHub, if there is one")
+    update.add_argument("--auto", choices=["on", "off"], help="switch daily automatic updates on or off instead")
+    update.set_defaults(func=cmd_update)
     sub.add_parser("selftest", help="OCR and index a generated page in a temp folder").set_defaults(func=cmd_selftest)
 
     importer = sub.add_parser("import", help="ingest a folder of existing documents")

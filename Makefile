@@ -2,10 +2,14 @@
 VERSION ?= v0.0.0-dev
 PYTHON ?= .venv/bin/python
 
-.PHONY: test release template check test-template
+.PHONY: test test-update release template check test-template
 
 test:
 	$(PYTHON) -m pytest -q
+
+# The updater against a pretend GitHub: no root, no network.
+test-update:
+	deploy/test-update.sh
 
 release:
 	deploy/make-release.sh $(VERSION)

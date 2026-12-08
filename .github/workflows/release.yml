@@ -77,6 +77,7 @@ jobs:
           python -m pip install --quiet --require-hashes -r requirements.lock
           python -m pip install --quiet --require-hashes -r requirements-dev.lock
           make test PYTHON=python
+          make test-update
 
       - name: Build the release tarball
         run: make release VERSION="$VERSION"
@@ -112,13 +113,13 @@ jobs:
           sum=$(awk -v f="$tpl" '$2 == f { print $1 }' dist/SHA256SUMS)
           api=$(python -c 'import json; print(json.load(open("dist/openapi.json"))["info"]["version"])')
           cat > notes.md <<EOF
-          ## DocWiki is now HTTPS only (API $api)
+          ## DocWiki updates itself from GitHub
 
-          **API clients, the wiki included, must change \`http://…:8080\` to \`https://<name>\` and trust DocWiki's new root certificate. The old address no longer answers.**
+          From this release on a container installs new releases itself: **Status → Updates → Check for updates now**, or \`docwiki update\` on the console. Automatic daily updates are off until you turn them on there. An update checks the download against \`SHA256SUMS\`, backs up the database to the NAS first, and goes back to the old version if the new one does not start. It needs \`github.com\` to be reachable from the container. A new container asks for the newest release once, at first boot.
 
-          How: fetch the root from \`http://<name>/ca.crt\`, compare its SHA-256 fingerprint with the one on DocWiki's console (\`docwiki doctor\`), and give it to the program (\`DOCWIKI_CA=/path/to/ca.crt\` for the bundled client, \`curl --cacert\`, \`NODE_EXTRA_CA_CERTS\`). Paths, bodies and tokens are unchanged. Details: [api.md]($docs/api.md). Browsers and phones: [https.md]($docs/https.md).
+          **A container on 0.2.0 or older has no updater yet: upgrade it by hand once (below).** After that, no more.
 
-          Each container creates its own certificate authority at first boot; the template contains none. A rebuilt container has a new root.
+          The API is unchanged (API $api). DocWiki is HTTPS only since 0.2.0: clients use \`https://<name>\` and trust the container's own root certificate, see [api.md]($docs/api.md) and [https.md]($docs/https.md).
 
           ## New install: Proxmox LXC template
 
@@ -140,7 +141,7 @@ jobs:
 
           The last command shows the https address, the root certificate's fingerprint and where the first password is. Full steps, including the NAS mount on the host: [install-proxmox.md]($docs/install-proxmox.md).
 
-          ## Upgrading an existing container
+          ## Upgrading a container on 0.2.0 or older (once, by hand)
 
           In the container, as root (take a Proxmox snapshot first):
 

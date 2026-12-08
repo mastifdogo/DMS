@@ -125,6 +125,15 @@ $APP motd --data-state "$data_state"
 
 # Last, so a run that failed part-way is tried again at the next boot.
 date -u +%Y-%m-%dT%H:%M:%SZ >"$STATE"
+# The template may be months old: ask the updater for the newest release now.
+# docwiki-update.path starts it as soon as this file appears; the Status page
+# shows how it went. Needs github.com to be reachable, and /data for the
+# backup it makes first; if either is missing it says so and changes nothing.
+if [ -d "/var/lib/$APP/update-config" ]; then
+	log "asking the updater to install the newest release"
+	runuser -u "$APP" -- touch "/var/lib/$APP/update-config/run-now" || true
+fi
+
 first_name=$($APP tls names 2>/dev/null | head -n1)
 fingerprint=$($APP tls names 2>&1 >/dev/null | sed -n 's/^root SHA-256 //p')
 log "done. Web: https://$first_name/   login: admin / see $PASSWORD_FILE"

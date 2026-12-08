@@ -6,6 +6,9 @@
 python3
 python3-venv
 sqlite3
+# for the updater (downloads releases from GitHub)
+curl
+ca-certificates
 
 # HTTPS in front of the app, with its own certificate authority
 caddy

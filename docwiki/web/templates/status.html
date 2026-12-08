@@ -52,6 +52,31 @@
   {% endif %}
 
   <section class="card">
+    <h2>Updates</h2>
+    {% if updates.available %}
+    <dl>
+      <dt>Installed</dt><dd>{{ updates.installed }}</dd>
+      <dt>Last check</dt><dd>{% if updates.pending %}<span class="badge pending">asked, waiting for the updater</span>
+        {% elif updates.status %}<span class="badge {{ 'done' if updates.status.state == 'ok' else 'error' if updates.status.state == 'error' else 'pending' }}">{{ updates.status.state }}</span>
+        {{ updates.status.message }}{% if updates.status.finished_at %} ({{ updates.status.finished_at[:16]|replace("T", " ") }} UTC){% endif %}
+        {% else %}never{% endif %}</dd>
+      <dt>Automatic</dt><dd>{{ "on, checked once a day" if updates.auto else "off" }}</dd>
+      <dt>From</dt><dd>github.com/{{ updates.repository }}</dd>
+    </dl>
+    <div class="actions">
+      <form method="post" action="/status/update-check"><button type="submit">Check for updates now</button></form>
+      <form method="post" action="/status/update-auto">
+        <input type="hidden" name="auto" value="{{ 'off' if updates.auto else 'on' }}">
+        <button type="submit">{{ "Turn automatic updates off" if updates.auto else "Turn automatic updates on" }}</button>
+      </form>
+    </div>
+    <p class="hint">An update backs up the database to the NAS first, installs the release, restarts DocWiki (about a minute) and goes back to the old version if the new one does not start. Take a Proxmox snapshot before a big version jump.</p>
+    {% else %}
+    <p class="hint">Version {{ updates.installed }}. No updater is installed on this machine.</p>
+    {% endif %}
+  </section>
+
+  <section class="card">
     <h2>Claude API</h2>
     <dl>
       <dt>API key</dt><dd>{% if api_key_set %}<span class="badge done">set</span>{% else %}<span class="badge pending">not set</span> Tesseract only{% endif %}</dd>
