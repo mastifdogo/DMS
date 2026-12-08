@@ -36,6 +36,8 @@ make test-template VERSION=v0.2.0  # first boot in a chroot of the image
 Releasing: push to `main`, wait for CI, then run the Release workflow with
 the tag (Actions → Release → Run workflow, or
 `gh api -X POST repos/mastifdogo/DMS/actions/workflows/release.yml/dispatches -f ref=main -f 'inputs[tag]=v0.2.1'`).
+Where neither is possible, pushing a branch named `release/v0.2.1` at `main`'s
+commit starts it too (`release-template/v0.2.1` also rebuilds the template).
 It publishes the app tarball, which running containers install from their
 Updates page. The template is rebuilt only when the middle number goes up or
 when asked, into the fixed
