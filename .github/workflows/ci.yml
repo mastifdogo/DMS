@@ -28,6 +28,7 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q --no-install-recommends tesseract-ocr tesseract-ocr-eng tesseract-ocr-fra tesseract-ocr-osd ocrmypdf poppler-utils ghostscript unpaper pngquant
+          python -m pip install --quiet --require-hashes -r requirements.lock
           python -m pip install --quiet --require-hashes -r requirements-dev.lock
       - run: make test PYTHON=python
 
