@@ -77,6 +77,43 @@ def cmd_create_admin(args) -> int:
     return 0
 
 
+def cmd_api_token(args) -> int:
+    """Tokens for other programs (the wiki) to use the API at /api/v1."""
+    settings = get_settings()
+    db.migrate(settings.db_path)
+    conn = db.connect(settings.db_path)
+    if args.action == "list":
+        rows = auth.list_api_tokens(conn)
+        for row in rows:
+            print(f"{row['name']}\t{'read-only' if row['read_only'] else 'full'}\tcreated {row['created_at'][:10]}"
+                  f"\tlast used {row['last_used_at'] or 'never'}")
+        if not rows:
+            print("no API tokens")
+        return 0
+    if not args.name:
+        print(f"usage: docwiki api-token {args.action} NAME", file=sys.stderr)
+        return 2
+    if args.action == "revoke":
+        if not auth.revoke_api_token(conn, args.name):
+            print(f"no token named '{args.name}'", file=sys.stderr)
+            return 1
+        print(f"token '{args.name}' revoked; programs using it are refused from now on")
+        return 0
+    if args.if_missing and any(row["name"] == args.name for row in auth.list_api_tokens(conn)):
+        print(f"a token named '{args.name}' already exists; nothing changed")
+        return 0
+    try:
+        token = auth.create_api_token(conn, args.name, read_only=args.read_only)
+    except ValueError as exc:
+        print(str(exc), file=sys.stderr)
+        return 1
+    # The token goes to stdout alone, so a script can capture it; it cannot be shown again.
+    print(f"API token '{args.name}' ({'read-only' if args.read_only else 'full access'}). "
+          "Keep it secret; it is not stored and cannot be shown again:", file=sys.stderr)
+    print(token)
+    return 0
+
+
 def cmd_backup(args) -> int:
     """SQLite online backup to /data/backups (safe while the app is running)."""
     settings = get_settings()
@@ -308,6 +345,13 @@ def main(argv: list[str] | None = None) -> int:
     admin.add_argument("--if-missing", action="store_true", help="do nothing when a login already exists")
     admin.add_argument("--no-force-change", action="store_true", help="don't require a new password at first login")
     admin.set_defaults(func=cmd_create_admin)
+
+    token = sub.add_parser("api-token", help="create, list or revoke API tokens for other programs")
+    token.add_argument("action", choices=["create", "list", "revoke"])
+    token.add_argument("name", nargs="?", help="what will use it, e.g. wiki")
+    token.add_argument("--read-only", action="store_true", help="the token can read but not change or ask")
+    token.add_argument("--if-missing", action="store_true", help="do nothing when the name already exists")
+    token.set_defaults(func=cmd_api_token)
 
     backup = sub.add_parser("backup", help="online backup of the database to /data/backups")
     backup.add_argument("--keep", type=int, default=14)

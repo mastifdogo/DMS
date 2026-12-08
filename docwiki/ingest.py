@@ -8,7 +8,7 @@ import re
 import sqlite3
 import time
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, date
 from pathlib import Path
 
 from . import jobs, storage
@@ -92,6 +92,40 @@ def set_tags(conn: sqlite3.Connection, document_id: int, names: list[str]) -> No
         (1 if LOCAL_ONLY in cleaned else 0, now(), document_id),
     )
     conn.execute("DELETE FROM tags WHERE id NOT IN (SELECT tag_id FROM document_tags)")
+
+
+def update_meta(conn: sqlite3.Connection, document_id: int, changes: dict) -> None:
+    """Change the details a person may edit (title, summary, document_date,
+    correspondent, doc_type, tags). Only the keys present are changed. The
+    document is marked as hand-edited, so Claude does not overwrite it later."""
+    from . import index
+
+    doc = conn.execute("SELECT * FROM documents WHERE id = ?", (document_id,)).fetchone()
+    values = {key: doc[key] for key in ("title", "summary", "document_date", "correspondent", "doc_type")}
+    for key in values:
+        if key in changes:
+            value = changes[key]
+            values[key] = value.strip() if isinstance(value, str) else value
+    values["title"] = values["title"] or doc["title"]
+    values["document_date"] = values["document_date"] or None
+    for key in ("summary", "correspondent", "doc_type"):
+        values[key] = values[key] or ""
+    if values["document_date"]:
+        values["document_date"] = date.fromisoformat(values["document_date"]).isoformat()   # ValueError if not a date
+    conn.execute("BEGIN IMMEDIATE")
+    try:
+        conn.execute(
+            "UPDATE documents SET title = ?, summary = ?, document_date = ?, correspondent = ?, doc_type = ?,"
+            " meta_edited = 1, updated_at = ? WHERE id = ?",
+            (values["title"], values["summary"], values["document_date"], values["correspondent"],
+             values["doc_type"], now(), document_id))
+        if "tags" in changes:
+            set_tags(conn, document_id, list(changes["tags"]))
+        index.reindex(conn, document_id)
+        conn.execute("COMMIT")
+    except Exception:
+        conn.execute("ROLLBACK")
+        raise
 
 
 def get_tags(conn: sqlite3.Connection, document_id: int) -> list[str]:

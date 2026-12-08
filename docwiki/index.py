@@ -61,6 +61,7 @@ class Filters:
     correspondent: str = ""
     date_from: str = ""
     date_to: str = ""
+    updated_since: str = ""
 
     def sql(self) -> tuple[str, list]:
         clauses, params = [], []
@@ -83,6 +84,9 @@ class Filters:
         if self.date_to:
             clauses.append("COALESCE(d.document_date, substr(d.created_at, 1, 10)) <= ?")
             params.append(self.date_to)
+        if self.updated_since:
+            clauses.append("d.updated_at >= ?")
+            params.append(self.updated_since)
         return ("".join(f" AND {clause}" for clause in clauses), params)
 
 

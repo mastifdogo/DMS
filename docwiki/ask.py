@@ -18,7 +18,7 @@ from dataclasses import dataclass, field
 import anthropic
 from pydantic import BaseModel, ValidationError
 
-from . import claude, prompts, wiki
+from . import claude, markup, prompts
 from .config import Settings, get_settings
 from .db import now
 
@@ -266,8 +266,8 @@ def ask(conn: sqlite3.Connection, question: str, settings: Settings | None = Non
         return _store(conn, question, Result(status="not_found", answer=value.answer.strip(), **common),
                       settings.model_strong)
 
-    answer, removed = wiki.strip_unknown_citations(value.answer.strip(), set(ids))
-    cited = list(dict.fromkeys(link.document_id for link in wiki.links_in(answer) if link.document_id in ids))
+    answer, removed = markup.strip_unknown_citations(value.answer.strip(), set(ids))
+    cited = [doc_id for doc_id in markup.cited(answer) if doc_id in ids]
     if removed:
         notes.append("Claude cited documents it was not given; those citations were removed.")
     if not cited:

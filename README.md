@@ -9,8 +9,12 @@ answers questions. It ships as a Proxmox LXC template.
 upload, text extraction (PDF text layer, otherwise OCRmyPDF/Tesseract),
 searchable PDF/A archive copies, full-text search, the Claude steps (reading
 low-confidence pages, catalogue details, review queue, spend cap, batch
-import), wiki pages, and the Ask page. Not yet built: the LXC template and the
-release workflow.
+import), the Ask page, and a JSON API. Not yet built: the LXC template and
+the release workflow.
+
+The wiki itself is a separate program in a container of its own. It reads and
+changes documents, asks questions and requests summary pages through the API:
+see [docs/api.md](docs/api.md).
 
 ## Run it locally
 
@@ -74,27 +78,29 @@ documents wait; once a key is set they are picked up on their own.
 - **Prompts** are files in `prompts/`, named `<name>.v<N>.md`. To change one,
   add the next version; the number is recorded with each call.
 
-## Wiki and Ask
+## Ask, summaries and the API
 
-- **Wiki pages** are Markdown. `[[doc:123]]` links a document (the number is
-  in its address), `[[Page title]]` links another page, and
-  `[[target|words to show]]` changes the link text. Each page lists the pages
-  that link to it; each document lists the pages it appears on. A link to a
-  page that does not exist yet is shown dashed and opens the form to write it.
-  HTML typed into a page is shown as text, not run.
-- **Drafts.** On the Wiki page, Claude can write a summary page for one tag
-  or one correspondent from the documents that carry it. It is saved as a
-  draft, marked as such, until you keep or discard it, and it never replaces
-  a page you wrote. Links to documents Claude was not given are removed.
 - **Ask.** A question is matched against the documents with the full-text
-  index (no embeddings); the best eight go to the strong model, which answers
-  from those alone and cites them. When they do not hold the answer it says
-  "not found". When nothing matches, nothing is sent. Questions and answers
-  are kept in a history on the same page; reloading an answer does not ask
-  again.
-- `local_only` documents are left out of drafts and questions, and the page
-  says how many were held back. Both features stop at the spend cap and need
-  an API key; without one, Ask still lists the matching documents.
+  index (no embeddings). Because that matches exact words, the fast model
+  first suggests synonyms and French/English equivalents to search for; only
+  the question is sent for that. Whole documents and single pages are both
+  searched, and the best eight documents go to the strong model, long ones
+  cut to their matching pages and the pages either side. Claude answers from
+  those alone and cites them (`[[doc:12]]`). When they do not hold the answer
+  and there was more to read, it is asked once more with a wider selection,
+  and only then says "not found". When nothing matches, nothing is sent.
+  Questions and answers are kept in a history; reloading an answer does not
+  ask again.
+- **Summaries.** Through the API, Claude writes a Markdown summary page for
+  one tag or one correspondent, citing each document. DocWiki does not keep
+  it: the wiki saves it as a draft. Every document's own summary and details
+  are included; full text as far as it fits.
+- **`local_only`** documents are left out of questions and summaries, and
+  the answer says how many were held back. Both stop at the spend cap and
+  need an API key; without one, Ask still lists the matching documents.
+- **API.** `/api/v1`, JSON, with a secret token per program:
+  `docwiki api-token create wiki`. Full reference in
+  [docs/api.md](docs/api.md).
 
 ## Tests
 

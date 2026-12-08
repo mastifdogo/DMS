@@ -5,7 +5,6 @@ from __future__ import annotations
 import shutil
 import sqlite3
 import subprocess
-import tempfile
 import time
 from functools import lru_cache
 from pathlib import Path
@@ -13,14 +12,15 @@ from urllib.parse import urlsplit
 
 from fastapi.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
-from fastapi.responses import FileResponse, HTMLResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
 
 import json
 
-from .. import __version__, ask, auth, claude, claude_steps, db, index, ingest, jobs, review, spend, storage, wiki
+from .. import __version__, ask, auth, claude_steps, db, index, ingest, jobs, markup, review, spend, storage
+from . import api, files, uploads
 from ..config import get_settings
 
 HERE = Path(__file__).parent
@@ -85,15 +85,46 @@ def get_document(conn: sqlite3.Connection, document_id: int) -> sqlite3.Row:
     return doc
 
 
+def check_api_request(request: Request) -> Response | None:
+    """The API's door: a valid token, and a full one for anything but reading.
+    Returns the refusal, or None to let the request through."""
+    client = request.client.host if request.client else "?"
+    key = f"api:{client}"
+    recent = [t for t in _failed_logins.get(key, []) if time.time() - t < 300]
+    if len(recent) >= 20:
+        return JSONResponse({"detail": "Too many requests with a bad token. Wait five minutes."}, status_code=429)
+    scheme, _, token = request.headers.get("authorization", "").partition(" ")
+    conn = db.connect()
+    try:
+        row = auth.check_api_token(conn, token.strip()) if scheme.lower() == "bearer" else None
+    finally:
+        conn.close()
+    if row is None:
+        _failed_logins[key] = recent + [time.time()]
+        return JSONResponse({"detail": "Send a valid API token as 'Authorization: Bearer <token>'. "
+                                       "Create one on the machine with `docwiki api-token create <name>`."},
+                            status_code=401, headers={"WWW-Authenticate": "Bearer"})
+    if row["read_only"] and request.method not in ("GET", "HEAD", "OPTIONS"):
+        return JSONResponse({"detail": "This token is read-only."}, status_code=403)
+    request.state.user = f"api:{row['name']}"
+    return None
+
+
 def create_app() -> FastAPI:
     settings = get_settings()
     db.migrate(settings.db_path)
     app = FastAPI(title="DocWiki", docs_url=None, redoc_url=None, openapi_url=None)
     app.mount("/static", StaticFiles(directory=HERE / "static"), name="static")
+    app.mount(api.PREFIX, api.create_api())
 
     @app.middleware("http")
     async def guard(request: Request, call_next):
         path = request.url.path
+        if path.startswith(api.PREFIX + "/") or path == api.PREFIX:
+            refused = check_api_request(request)
+            if refused is not None:
+                return refused
+            return await call_next(request)
         # Changes only from our own pages: the session cookie is SameSite=Lax,
         # and a POST that names another origin is refused.
         if request.method not in ("GET", "HEAD", "OPTIONS"):
@@ -193,7 +224,6 @@ def create_app() -> FastAPI:
         context = dict(
             q=q, filters=filters, results=rows[:PAGE_SIZE], has_more=len(rows) > PAGE_SIZE, page=page,
             tags_by_doc={row["id"]: ingest.get_tags(conn, row["id"]) for row in rows[:PAGE_SIZE]},
-            wiki_hits=wiki.search(conn, index.build_match(q)) if page == 1 else [],
         )
         if request.headers.get("HX-Request"):
             return render(request, "_results.html", **context)
@@ -213,22 +243,6 @@ def create_app() -> FastAPI:
     def upload_page(request: Request):
         return render(request, "upload.html", accepted=sorted(ingest.MEDIA_TYPES), results=None)
 
-    def ingest_upload(target: Path, name: str, local_only: bool) -> tuple:
-        """Runs in a worker thread: hashing and moving a file must not stall the server."""
-        conn = db.connect()
-        try:
-            result = ingest.ingest_file(conn, target, source="upload", original_name=name,
-                                        local_only=local_only, settings=get_settings())
-        except storage.StorageUnavailable as exc:
-            return (name, "error", f"NAS unavailable, not saved: {exc}")
-        except OSError as exc:
-            return (name, "error", f"Could not save: {exc.strerror or exc}")
-        finally:
-            conn.close()
-        if result.is_duplicate:
-            return (name, "duplicate", result.duplicate_of)
-        return (name, "ok", result.document_id)
-
     @app.post("/upload")
     async def upload(request: Request, files: list[UploadFile], local_only: str = Form("")):
         settings = get_settings()
@@ -238,32 +252,10 @@ def create_app() -> FastAPI:
             return render(request, "upload.html", status_code=503, accepted=sorted(ingest.MEDIA_TYPES), nas=status,
                           results=[("", "error", f"NAS unavailable, nothing was saved: {status.reason}")])
         await run_in_threadpool(storage.ensure_dirs, settings)
-        settings.work_dir.mkdir(parents=True, exist_ok=True)
-        limit = settings.max_upload_mb * 1024 * 1024
         results = []
         for upload_file in files:
-            name = ingest.safe_name(upload_file.filename or "upload")
-            if Path(name).suffix.lower() not in ingest.MEDIA_TYPES:
-                results.append((name, "error", "Unsupported file type."))
-                continue
-            # Spooled on local disk only for as long as it takes to move it to the NAS.
-            spool = Path(tempfile.mkdtemp(prefix="upload-", dir=settings.work_dir))
-            try:
-                target, size = spool / name, 0
-                with open(target, "wb") as handle:
-                    while chunk := await upload_file.read(1024 * 1024):
-                        size += len(chunk)
-                        if size > limit:
-                            break
-                        handle.write(chunk)
-                if size > limit:
-                    results.append((name, "error", f"Larger than {settings.max_upload_mb} MB."))
-                elif size == 0:
-                    results.append((name, "error", "The file is empty."))
-                else:
-                    results.append(await run_in_threadpool(ingest_upload, target, name, bool(local_only)))
-            finally:
-                shutil.rmtree(spool, ignore_errors=True)
+            outcome = await uploads.receive(upload_file, bool(local_only))
+            results.append((outcome.name, outcome.status, outcome.document_id or outcome.message))
         return render(request, "upload.html", accepted=sorted(ingest.MEDIA_TYPES), nas=status, results=results)
 
     # ---- documents ---------------------------------------------------------
@@ -275,9 +267,7 @@ def create_app() -> FastAPI:
         return render(request, "document.html", doc=doc, pages=pages, tags=ingest.get_tags(conn, document_id),
                       has_corrected=any(page["corrected_text"] for page in pages), saved=False,
                       entities=json.loads(doc["entities"] or "[]"),
-                      suggested_links=[(name, wiki.by_title(conn, name))
-                                       for name in json.loads(doc["suggested_links"] or "[]")],
-                      wiki_backlinks=wiki.pages_linking_to_document(conn, document_id),
+                      suggested_links=json.loads(doc["suggested_links"] or "[]"),
                       review_reasons=[r for r in (doc["review_reason"] or "").split("\n") if r])
 
     @app.get("/documents/{document_id}/status")
@@ -291,21 +281,13 @@ def create_app() -> FastAPI:
     def document_meta(request: Request, document_id: int, title: str = Form(""), summary: str = Form(""),
                       document_date: str = Form(""), correspondent: str = Form(""), doc_type: str = Form(""),
                       tags: str = Form(""), conn=Depends(get_conn)):
-        doc = get_document(conn, document_id)
-        conn.execute("BEGIN IMMEDIATE")
+        get_document(conn, document_id)
         try:
-            conn.execute(
-                "UPDATE documents SET title = ?, summary = ?, document_date = ?, correspondent = ?, doc_type = ?,"
-                " meta_edited = 1, updated_at = ? WHERE id = ?",
-                (title.strip() or doc["title"], summary.strip(), document_date.strip() or None,
-                 correspondent.strip(), doc_type.strip(), db.now(), document_id),
-            )
-            ingest.set_tags(conn, document_id, tags.split(","))
-            index.reindex(conn, document_id)
-            conn.execute("COMMIT")
-        except Exception:
-            conn.execute("ROLLBACK")
-            raise
+            ingest.update_meta(conn, document_id, dict(title=title, summary=summary, document_date=document_date,
+                                                       correspondent=correspondent, doc_type=doc_type,
+                                                       tags=tags.split(",")))
+        except ValueError:
+            raise HTTPException(400, "The date is not a valid date")
         return render(request, "_meta_form.html", doc=get_document(conn, document_id),
                       tags=ingest.get_tags(conn, document_id), saved=True)
 
@@ -340,162 +322,19 @@ def create_app() -> FastAPI:
             "SELECT * FROM documents WHERE needs_review = 1 ORDER BY updated_at DESC LIMIT 200").fetchall()
         return render(request, "review.html", docs=docs)
 
-    def serve(relative: str | None, media_type: str, name: str) -> Response:
-        settings = get_settings()
-        if not relative:
-            raise HTTPException(404, "Not available yet")
-        status = storage.check_data(settings, timeout=2, max_age=15)
-        if not status.ok:
-            return PlainTextResponse(f"NAS unavailable: {status.reason}", status_code=503)
-        try:
-            path = storage.resolve(relative, settings)
-        except ValueError:
-            raise HTTPException(404, "Not found")
-        if not path.is_file():
-            raise HTTPException(404, "The file is missing from the NAS")
-        return FileResponse(path, media_type=media_type, filename=name, content_disposition_type="inline")
-
     @app.get("/documents/{document_id}/original")
     def document_original(document_id: int, conn=Depends(get_conn)):
         doc = get_document(conn, document_id)
-        return serve(doc["original_path"], doc["media_type"], doc["original_name"])
+        return files.serve(doc["original_path"], doc["media_type"], doc["original_name"])
 
     @app.get("/documents/{document_id}/archive")
     def document_archive(document_id: int, conn=Depends(get_conn)):
         doc = get_document(conn, document_id)
-        return serve(doc["archive_path"], "application/pdf", Path(doc["original_name"]).stem + ".pdf")
+        return files.serve(doc["archive_path"], "application/pdf", Path(doc["original_name"]).stem + ".pdf")
 
     @app.get("/documents/{document_id}/page/{page_no}")
     def document_page_image(document_id: int, page_no: int, conn=Depends(get_conn)):
-        """One page of the scan as a JPEG, for the viewer. Rendered from the
-        archive PDF on first use and kept in a small cache on local disk (a
-        preview can always be made again; it is not a copy of record)."""
-        settings = get_settings()
-        doc = get_document(conn, document_id)
-        if not doc["archive_path"] or not 1 <= page_no <= max(doc["page_count"], 1):
-            raise HTTPException(404, "No such page")
-        cache = settings.work_dir / "previews"
-        stamp = "".join(ch for ch in (doc["processed_at"] or "") if ch.isdigit())
-        target = cache / f"{document_id}-{page_no}-{stamp}.jpg"
-        if not target.is_file():
-            status = storage.check_data(settings, timeout=2, max_age=15)
-            if not status.ok:
-                return PlainTextResponse(f"NAS unavailable: {status.reason}", status_code=503)
-            source = storage.resolve(doc["archive_path"], settings)
-            if not source.is_file():
-                raise HTTPException(404, "The file is missing from the NAS")
-            cache.mkdir(parents=True, exist_ok=True)
-            old = sorted(cache.glob("*.jpg"), key=lambda path: path.stat().st_mtime)
-            for path in old[:-400]:
-                path.unlink(missing_ok=True)
-            prefix = cache / f".render-{document_id}-{page_no}-{time.time_ns()}"
-            try:
-                done = subprocess.run(
-                    ["pdftoppm", "-r", "110", "-f", str(page_no), "-l", str(page_no), "-singlefile", "-jpeg",
-                     str(source), str(prefix)], capture_output=True, timeout=60)
-            except (OSError, subprocess.TimeoutExpired):
-                raise HTTPException(500, "Could not render the page")
-            rendered = prefix.with_suffix(".jpg")
-            if done.returncode != 0 or not rendered.is_file():
-                raise HTTPException(500, "Could not render the page")
-            rendered.replace(target)
-        return FileResponse(target, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
-
-    # ---- wiki --------------------------------------------------------------
-
-    def get_wiki_page(conn: sqlite3.Connection, page_id: int) -> sqlite3.Row:
-        page = wiki.get(conn, page_id)
-        if page is None:
-            raise HTTPException(404, "No such wiki page")
-        return page
-
-    @app.get("/wiki")
-    def wiki_index(request: Request, conn=Depends(get_conn)):
-        pages = conn.execute("SELECT id, title, is_draft, draft_source, updated_at FROM wiki_pages"
-                             " ORDER BY title").fetchall()
-        return render(
-            request, "wiki_index.html",
-            pages=[page for page in pages if not page["is_draft"]],
-            drafts=[page for page in pages if page["is_draft"]],
-            wanted=wiki.wanted(conn),
-            all_tags=[r[0] for r in conn.execute(
-                "SELECT name FROM tags WHERE name != ? ORDER BY name", (ingest.LOCAL_ONLY,))],
-            all_correspondents=[r[0] for r in conn.execute(
-                "SELECT DISTINCT correspondent FROM documents WHERE correspondent != '' ORDER BY 1")],
-        )
-
-    @app.get("/wiki/new")
-    def wiki_new(request: Request, title: str = "", doc: int | None = None, conn=Depends(get_conn)):
-        existing = wiki.by_title(conn, title) if title.strip() else None
-        if existing is not None:
-            return RedirectResponse(f"/wiki/{existing['id']}", status_code=303)
-        body = f"- [[doc:{doc}]]\n" if doc and conn.execute(
-            "SELECT 1 FROM documents WHERE id = ?", (doc,)).fetchone() else ""
-        return render(request, "wiki_edit.html", page=None, title=" ".join(title.split()), body=body, error=None)
-
-    @app.post("/wiki/new")
-    def wiki_create(request: Request, title: str = Form(""), body: str = Form(""), conn=Depends(get_conn)):
-        try:
-            page_id = wiki.save(conn, title=title, body=body)
-        except wiki.WikiError as exc:
-            return render(request, "wiki_edit.html", status_code=400, page=None, title=title, body=body,
-                          error=str(exc))
-        return RedirectResponse(f"/wiki/{page_id}", status_code=303)
-
-    @app.post("/wiki/preview")
-    def wiki_preview(body: str = Form(""), conn=Depends(get_conn)):
-        return HTMLResponse(wiki.render(conn, body))
-
-    @app.post("/wiki/draft")
-    def wiki_draft(request: Request, kind: str = Form(""), tag: str = Form(""), correspondent: str = Form(""),
-                   conn=Depends(get_conn)):
-        """Claude writes a summary page from the documents with one tag or
-        correspondent. It is saved as a draft for the owner to check."""
-        try:
-            page_id = wiki.draft(conn, kind, tag if kind == "tag" else correspondent)
-        except wiki.WikiError as exc:
-            request.session["flash"] = str(exc)
-            return redirect(request, "/wiki")
-        except claude.ClaudeError as exc:
-            request.session["flash"] = f"No draft was written: {exc}."
-            return redirect(request, "/wiki")
-        return redirect(request, f"/wiki/{page_id}")
-
-    @app.get("/wiki/{page_id}")
-    def wiki_page(request: Request, page_id: int, conn=Depends(get_conn)):
-        page = get_wiki_page(conn, page_id)
-        return render(request, "wiki_page.html", page=page, html=wiki.render(conn, page["body"]),
-                      backlinks=wiki.pages_linking_to_page(conn, page["title"], exclude_id=page_id),
-                      documents=wiki.documents_on_page(conn, page_id))
-
-    @app.get("/wiki/{page_id}/edit")
-    def wiki_edit(request: Request, page_id: int, conn=Depends(get_conn)):
-        page = get_wiki_page(conn, page_id)
-        return render(request, "wiki_edit.html", page=page, title=page["title"], body=page["body"], error=None)
-
-    @app.post("/wiki/{page_id}")
-    def wiki_save(request: Request, page_id: int, title: str = Form(""), body: str = Form(""),
-                  publish: str = Form(""), conn=Depends(get_conn)):
-        page = get_wiki_page(conn, page_id)
-        try:
-            wiki.save(conn, page_id=page_id, title=title, body=body, is_draft=False if publish else None)
-        except wiki.WikiError as exc:
-            return render(request, "wiki_edit.html", status_code=400, page=page, title=title, body=body,
-                          error=str(exc))
-        return RedirectResponse(f"/wiki/{page_id}", status_code=303)
-
-    @app.post("/wiki/{page_id}/publish")
-    def wiki_publish(request: Request, page_id: int, conn=Depends(get_conn)):
-        get_wiki_page(conn, page_id)
-        wiki.publish(conn, page_id)
-        return redirect(request, f"/wiki/{page_id}")
-
-    @app.post("/wiki/{page_id}/delete")
-    def wiki_delete(request: Request, page_id: int, conn=Depends(get_conn)):
-        page = get_wiki_page(conn, page_id)
-        wiki.delete(conn, page_id)
-        request.session["flash"] = f"Deleted “{page['title']}”."
-        return redirect(request, "/wiki")
+        return files.page_image(get_document(conn, document_id), page_no)
 
     # ---- ask ---------------------------------------------------------------
 
@@ -504,7 +343,7 @@ def create_app() -> FastAPI:
         docs = {doc["id"]: doc for doc in conn.execute(
             f"SELECT * FROM documents WHERE id IN ({','.join('?' * len(retrieved))})", retrieved)} if retrieved else {}
         ordered = [docs[i] for i in retrieved if i in docs]
-        return dict(item=row, answer_html=wiki.render(conn, row["answer"]),
+        return dict(item=row, answer_html=markup.render(conn, row["answer"]),
                     cited_docs=[doc for doc in ordered if doc["id"] in cited],
                     other_docs=[doc for doc in ordered if doc["id"] not in cited])
 
@@ -572,6 +411,7 @@ def create_app() -> FastAPI:
             open_batches=conn.execute("SELECT * FROM batches WHERE status = 'in_progress'").fetchall(),
             enrich_counts={r[0] or "none": r[1] for r in conn.execute(
                 "SELECT enrich_status, COUNT(*) FROM documents GROUP BY enrich_status")},
+            api_tokens=auth.list_api_tokens(conn),
             settings=settings, local_free=local.free, local_total=local.total,
             db_size=settings.db_path.stat().st_size if settings.db_path.exists() else 0,
         )

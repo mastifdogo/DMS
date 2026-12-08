@@ -54,6 +54,19 @@
 </div>
 
 {% if spend_rows %}
+<h2>API tokens</h2>
+{% if api_tokens %}
+<table>
+  <tr><th>Name</th><th>Access</th><th>Created</th><th>Last used</th></tr>
+  {% for token in api_tokens %}
+  <tr><td>{{ token.name }}</td><td>{{ "read only" if token.read_only else "full" }}</td><td>{{ token.created_at[:10] }}</td>
+    <td>{{ token.last_used_at[:16]|replace("T", " ") ~ " UTC" if token.last_used_at else "never" }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<p class="hint">None. Other programs, such as the wiki, read DocWiki through its API at <code>/api/v1</code> and need a token: <code>docwiki api-token create wiki</code>.</p>
+{% endif %}
+
 <h2>Claude usage this month</h2>
 <table>
   <thead><tr><th>For</th><th>Model</th><th>Calls</th><th>Input tokens</th><th>Output tokens</th><th>Cost</th></tr></thead>

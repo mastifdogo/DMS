@@ -59,3 +59,44 @@ def check_login(conn: sqlite3.Connection, username: str, password: str) -> sqlit
 
 def user_count(conn: sqlite3.Connection) -> int:
     return conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+
+
+# ---- API tokens ---------------------------------------------------------------
+# For other programs (the wiki). A token is 256 random bits, so a plain SHA-256
+# is enough to store it safely; only the hash is kept.
+
+TOKEN_PREFIX = "dwk_"
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode()).hexdigest()
+
+
+def create_api_token(conn: sqlite3.Connection, name: str, read_only: bool = False) -> str:
+    """Create a token and return it. This is the only time it can be read."""
+    name = " ".join(name.split())
+    if not name:
+        raise ValueError("give the token a name, such as the program that will use it")
+    if conn.execute("SELECT 1 FROM api_tokens WHERE name = ?", (name,)).fetchone():
+        raise ValueError(f"a token named '{name}' already exists; revoke it first or pick another name")
+    token = TOKEN_PREFIX + secrets.token_urlsafe(32)
+    conn.execute("INSERT INTO api_tokens(name, token_hash, read_only, created_at) VALUES (?, ?, ?, ?)",
+                 (name, _token_hash(token), 1 if read_only else 0, now()))
+    return token
+
+
+def check_api_token(conn: sqlite3.Connection, token: str) -> sqlite3.Row | None:
+    if not token.startswith(TOKEN_PREFIX):
+        return None
+    row = conn.execute("SELECT * FROM api_tokens WHERE token_hash = ?", (_token_hash(token),)).fetchone()
+    if row is not None and (row["last_used_at"] or "")[:16] != now()[:16]:   # at most one write a minute
+        conn.execute("UPDATE api_tokens SET last_used_at = ? WHERE id = ?", (now(), row["id"]))
+    return row
+
+
+def list_api_tokens(conn: sqlite3.Connection) -> list[sqlite3.Row]:
+    return conn.execute("SELECT name, read_only, created_at, last_used_at FROM api_tokens ORDER BY name").fetchall()
+
+
+def revoke_api_token(conn: sqlite3.Connection, name: str) -> bool:
+    return conn.execute("DELETE FROM api_tokens WHERE name = ?", (name,)).rowcount > 0

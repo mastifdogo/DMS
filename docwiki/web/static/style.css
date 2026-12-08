@@ -135,15 +135,6 @@ a.button { display: inline-block; padding: .35rem .8rem; border: 1px solid var(-
 .plain { list-style: none; margin: 0; padding: 0; }
 .plain li { padding: .25rem 0; }
 .plain .meta { margin-left: .4rem; }
-.plain.columns { columns: 16rem; column-gap: 2rem; }
-.wiki-hits { list-style: none; margin: 0 0 .5rem; padding: .6rem .9rem; background: var(--surface);
-  border: 1px solid var(--line); border-radius: var(--radius); }
-.wiki-hits li { padding: .15rem 0; }
-.wiki-hits .snippet { color: var(--muted); font-size: .9rem; margin-left: .3rem; }
-.backlinks { font-size: .92rem; margin: .8rem 0 0; }
-a.wl.new { color: var(--bad); text-decoration-style: dashed; }
-.wl.missing { color: var(--muted); text-decoration: line-through; }
-.mono { font-family: ui-monospace, "SF Mono", Menlo, Consolas, monospace; font-size: .9rem; }
 .prose { max-width: 46rem; overflow-wrap: anywhere; }
 .prose h1 { font-size: 1.3rem; margin: 1.5rem 0 .5rem; }
 .prose h2 { font-size: 1.12rem; }
@@ -156,8 +147,6 @@ a.wl.new { color: var(--bad); text-decoration-style: dashed; }
 .prose pre { padding: .7rem .9rem; background: var(--surface); border: 1px solid var(--line);
   border-radius: var(--radius); overflow-x: auto; }
 .prose img { max-width: 100%; }
-.preview:not(:empty) { margin-top: 1.25rem; padding: 1rem 1.1rem; background: var(--surface);
-  border: 1px dashed var(--line); border-radius: var(--radius); }
 .ask textarea { font-size: 1.1rem; padding: .7rem .9rem; resize: vertical; }
 .ask .actions { margin-top: .6rem; }
 .answer { margin-top: 1.5rem; padding: 1.1rem 1.2rem; background: var(--surface); border: 1px solid var(--line);
@@ -171,3 +160,4 @@ a.wl.new { color: var(--bad); text-decoration-style: dashed; }
 .history button.link { font-size: .85rem; }
 .working { display: none; }
 .htmx-request .working, .htmx-request.working { display: inline; }
+.cite.missing { color: var(--muted); text-decoration: line-through; }
