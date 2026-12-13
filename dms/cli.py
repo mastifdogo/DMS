@@ -893,7 +893,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     _logging()
     get_settings()  # read the env file (root:dms 0640) before giving up root
-    if args.func not in (cmd_doctor, cmd_tls, cmd_upgrade_tls, cmd_motd):
+    if args.func not in (cmd_doctor, cmd_tls, cmd_smb, cmd_upgrade_tls, cmd_motd):   # these need root, or drop it themselves
         # Run as the service user, so nothing in /data or the database ends up owned by root.
         # A backup keeps the right to connect from a reserved port, for an NFS export.
         _drop_to_service_user(keep_bind_capability=args.func is cmd_backup)
