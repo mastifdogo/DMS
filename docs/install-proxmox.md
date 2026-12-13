@@ -170,16 +170,26 @@ key saved in Settings is used instead of that one.
 The key is never written to a log. A monthly spend cap
 (`DMS_MONTHLY_SPEND_CAP_USD`, default 10) is in the same file.
 
-## Backups to an NFS export (optional)
+## Backups to an NFS export
 
-The nightly database backup goes to `/data/backups`, on the NAS folder from
-step 6, unless you choose otherwise. To send it to a separate NFS export
-instead (another dataset, another NAS), open **Settings → Backups**, choose
-**NFS export**, fill in the server, export path and folder, press **Test**,
-then **Save**. DMS connects to it itself over NFSv4.2: no mount on the
-Proxmox host and no `chown` are needed for it. On the NAS, allow the
-container's IP address, set a Mapall user, and leave **Allow non-root mount**
-off. [operations.md](operations.md#backups) has the details.
+Backups go only to an NFS export, set on the web page: until one is set
+there are none, and updates install nothing (Settings and Status say "not
+set up"). Give the backups a dataset of their own on the NAS, then open
+**Settings → Backups**, fill in the server, export path and folder, press
+**Test**, then **Save**. DMS connects to it itself over NFSv4.2: no mount on
+the Proxmox host and no `chown` are needed for it. On the NAS, allow the
+container's IP address, set a Mapall user, leave **Allow non-root mount**
+off, and add periodic snapshots. [operations.md](operations.md#backups) has
+the details.
+
+## An ingest share for scanners and phones (optional)
+
+To have scanners and phones save straight into DMS, give them an NFS export
+(a dataset of their own, shared with this container's address and, if your
+devices need it, over SMB as well) and enter it on **Settings → Ingest
+share**: tick **Take in documents from this share**, choose how often to
+check, press **Test**, then **Save**. DMS takes in each new file and deletes
+it from the share; see [operations.md](operations.md#the-ingest-share).
 
 ## 10. A test document
 

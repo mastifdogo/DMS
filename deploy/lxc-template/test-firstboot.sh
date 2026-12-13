@@ -225,7 +225,13 @@ else
 	started=0
 fi
 
-in_root /usr/local/bin/dms backup >/dev/null || fail "backup"
-ls "$nas"/backups/dms-*.db >/dev/null || fail "no backup file"
-ok "backup written to /data/backups"
+# Backups go only to an NFS export set on the page: a new container has none,
+# so a backup refuses (exit 3, which the updater turns into "set one up")
+# and writes nothing on the NAS folder.
+code=0
+in_root /usr/local/bin/dms backup >"$work/backup" 2>&1 || code=$?
+[ "$code" = 3 ] || { cat "$work/backup"; fail "backup without an export: exit $code, not 3"; }
+grep -q "set up an NFS export under Settings" "$work/backup" || fail "backup without an export does not say to set one up"
+[ ! -e "$nas/backups" ] || fail "something wrote /data/backups"
+ok "backup without an NFS export refuses and says where to set one"
 echo "first-boot test passed (not a boot test: systemd and Proxmox are not involved)"

@@ -1,6 +1,6 @@
 # /etc/systemd/system/dms-backup.service: run by dms-backup.timer.
 [Unit]
-Description=DMS database backup (to /data/backups or the NFS export on Settings)
+Description=DMS database backup (to the NFS export on Settings → Backups)
 Documentation=https://github.com/mastifdogo/DMS
 
 [Service]
@@ -11,9 +11,9 @@ Environment=HOME=/var/lib/dms
 WorkingDirectory=/var/lib/dms
 # SQLite online backup: safe while the app is running. Goes to the place
 # chosen on Settings → Backups. Exits non-zero (and shows as failed in
-# `systemctl list-timers` / the journal) when that place is unavailable; it
-# never writes the backup anywhere else.
-ExecStart=/usr/local/bin/dms backup --keep 14
+# `systemctl list-timers` / the journal) when that place is unavailable, and
+# with 3 when none is set; it never writes the backup anywhere else.
+ExecStart=/usr/local/bin/dms backup
 UMask=0027
 Nice=10
 # An NFS export (Settings → Backups) expects its client on a reserved port

@@ -118,8 +118,8 @@ def cmd_api_token(args) -> int:
 
 
 def cmd_backup(args) -> int:
-    """Online backup of the database to the place chosen on Settings → Backups
-    (the NAS folder at /data/backups, or an NFS export). Safe while the app runs."""
+    """Online backup of the database to the NFS export chosen on Settings →
+    Backups. Safe while the app runs."""
     from . import backup
 
     settings = get_settings()
@@ -130,9 +130,6 @@ def cmd_backup(args) -> int:
                 cfg = backup.load(conn)
             finally:
                 conn.close()
-            if cfg["mode"] != "nfs":
-                print(f"backups go to {settings.backups_dir}: ls -t {settings.backups_dir}", file=sys.stderr)
-                return 1
             if args.fetch:
                 # The copy is the service user's, so it can be put in place with install -o dms.
                 print(backup.fetch_nfs(cfg, args.fetch, settings))
@@ -140,10 +137,11 @@ def cmd_backup(args) -> int:
                 for item in backup.list_nfs(cfg):
                     print(f"{item['name']}  {item['size_bytes'] / 1048576:.1f} MB")
             return 0
-        print(backup.run(settings, keep=args.keep))
+        print(backup.run(settings))
     except backup.BackupError as exc:
         print(f"backup failed: {exc}", file=sys.stderr)
-        return 1
+        # 3: no export is set at all (the updater says so); 1: the backup itself failed.
+        return 3 if str(exc) == backup.NOT_SET else 1
     return 0
 
 
@@ -644,6 +642,20 @@ def cmd_doctor(args) -> int:
                    f"{waiting} document(s) not written yet; the worker writes them when the NAS is there")
         if auth.user_count(conn) == 0 and settings.auth_enabled:
             report("warn", "login", "no login exists yet: run `dms create-admin`")
+        from . import backup, share
+
+        cfg = backup.load(conn)
+        last = backup.last(conn)
+        if not backup.configured(cfg):
+            report("warn", "backups", "none: set up an NFS export under Settings → Backups (updates install nothing until then)")
+        elif last and not last["ok"]:
+            report("warn", "backups", f"to {backup.where(cfg)}; the last one failed: {last['message']}")
+        else:
+            report("ok", "backups", f"to {backup.where(cfg)}" + ("" if last else ", none made yet"))
+        if version >= 6 and share.load(conn)["enabled"]:
+            seen = share.last(conn)
+            report("ok" if seen is None or seen["ok"] else "warn", "ingest share",
+                   share.label(share.load(conn)) + (f": {seen['message']}" if seen else ", not checked yet"))
         conn.close()
         if settings.db_path.resolve().is_relative_to(data.resolve()):
             report("FAIL", "database location", f"the database is inside {data}; it must be on this machine's own disk, never on the NAS")
@@ -796,10 +808,10 @@ def main(argv: list[str] | None = None) -> int:
     token.add_argument("--if-missing", action="store_true", help="do nothing when the name already exists")
     token.set_defaults(func=cmd_api_token)
 
-    backup = sub.add_parser("backup", help="online backup of the database to /data/backups or the NFS export on Settings")
-    backup.add_argument("--keep", type=int, default=14, help="backups kept in /data/backups (an NFS export keeps them for its keep days)")
-    backup.add_argument("--list", action="store_true", help="NFS export: list the newest backups on it")
-    backup.add_argument("--fetch", metavar="NAME", help="NFS export: copy one backup to the container's disk and print its path")
+    backup = sub.add_parser("backup", help="online backup of the database to the NFS export on Settings → Backups")
+    backup.add_argument("--keep", type=int, help=argparse.SUPPRESS)  # before 0.9; the export keeps backups for its keep days
+    backup.add_argument("--list", action="store_true", help="list the newest backups on the NFS export")
+    backup.add_argument("--fetch", metavar="NAME", help="copy one backup from the NFS export to the container's disk and print its path")
     backup.set_defaults(func=cmd_backup)
 
     sub.add_parser("doctor", help="check the installation").set_defaults(func=cmd_doctor)

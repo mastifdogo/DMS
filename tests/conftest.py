@@ -226,3 +226,18 @@ def make_document(conn, pages=((95.0, "Riverside Water Company invoice 48213"),)
         ingest.set_tags(conn, doc_id, ["local_only"])
     index.reindex(conn, doc_id)
     return doc_id
+
+
+@pytest.fixture
+def nfs_root(tmp_path, monkeypatch):
+    """A fake NFS server (tests/fake_nfs.py) over tmp_path/server; the client is pointed at it."""
+    from tests.fake_nfs import start_fake_nfs
+
+    root = tmp_path / "server"
+    root.mkdir()
+    server = start_fake_nfs(str(root))
+    monkeypatch.setenv("NFS_CLIENT_PORT", str(server.port))
+    monkeypatch.setenv("NFS_CLIENT_RESERVED_PORT", "0")
+    yield root
+    server.close()
+

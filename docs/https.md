@@ -200,8 +200,8 @@ quickly on a wrong clock.
 
 ## Backups and rebuilding the container
 
-**The CA's key is never in DMS's backups.** `/data/backups` holds only
-the database. Do not copy `/var/lib/caddy` to the NAS: anyone who can read
+**The CA's key is never in DMS's backups.** The backups on the NFS export
+hold only the database. Do not copy `/var/lib/caddy` to the NAS: anyone who can read
 that share could then sign certificates your devices trust.
 
 So a new container (rebuilt from the template) creates a **new root**. Every

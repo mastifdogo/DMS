@@ -69,7 +69,9 @@ wait_for "http://127.0.0.1:$health_port/healthz"
 cat >"$s/fake/systemctl" <<FAKE
 #!/bin/sh
 echo "\$*" >>"$s/systemctl.log"
-[ "\$1 \$2" = "start dms-backup.service" ] && [ -e "$s/backup-fails" ] && exit 1
+[ "\$1 \$2" = "start dms-backup.service" ] && { [ -e "$s/backup-fails" ] || [ -e "$s/backup-not-set" ]; } && exit 1
+[ "\$1" = show ] && [ -e "$s/backup-not-set" ] && { echo 3; exit 0; }
+[ "\$1" = show ] && { echo 1; exit 0; }
 exit 0
 FAKE
 printf '#!/bin/sh\nexit 0\n' >"$s/fake/chgrp"
@@ -153,8 +155,18 @@ run
 [ "$code" != 0 ] && [ "$(state state)" = error ] && [ "$(cat "$s/lib/marker")" = old ] || fail "installed although the backup failed"
 grep -q "restart" "$s/systemctl.log" && fail "restarted although the backup failed"
 [ ! -e "$s/config/run-now" ] || fail "a failed update left its request (it would be retried in a loop)"
+grep -q "NFS export failed" "$s/status/status.json" || fail "a failed backup was not reported as one"
 rm -f "$s/backup-fails"
 ok "backup fails: nothing installed, request not left behind"
+
+# 6a. No backup export set at all: nothing installed, and the page says where to set one.
+reset
+touch "$s/backup-not-set" "$s/config/run-now"
+run
+[ "$code" != 0 ] && [ "$(cat "$s/lib/marker")" = old ] || fail "installed although no backup export is set"
+grep -q "set up an NFS export under Settings" "$s/status/status.json" || fail "the status does not say to set up an export"
+rm -f "$s/backup-not-set"
+ok "no backup export: nothing installed, and the status says to set one up"
 
 # 6b. First boot's mark: installs without a backup, once.
 reset
