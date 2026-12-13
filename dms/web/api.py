@@ -9,20 +9,21 @@ import json
 import sqlite3
 from typing import Literal
 
-from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.concurrency import run_in_threadpool
 from fastapi.responses import JSONResponse
 from markupsafe import escape
 from pydantic import BaseModel, Field
 
-from .. import __version__, ask as ask_module, claude, db, index, ingest, review, spend, storage, summary, tls
+from .. import __version__, ask as ask_module, claude, db, index, ingest, review, servers, spend, storage, summary, tls
 from ..config import get_settings
 from . import files, uploads
 
 PREFIX = "/api/v1"
 # The API's own version, apart from the app's. 1.1: HTTPS only (the paths,
-# bodies and tokens of 1.0 are unchanged), and `tls` in /status.
-API_VERSION = "1.1.0"
+# bodies and tokens of 1.0 are unchanged), and `tls` in /status. 1.2:
+# connected servers publish capabilities and collect documents sent to them.
+API_VERSION = "1.2.0"
 
 
 def get_conn():
@@ -77,6 +78,14 @@ class Question(BaseModel):
     question: str = Field(min_length=1, max_length=ask_module.MAX_QUESTION)
 
 
+class SendRequest(BaseModel):
+    server: str = Field(min_length=1, max_length=100, description="The server's name: the name of its API token")
+
+
+class Collected(BaseModel):
+    note: str = Field("", max_length=2000, description="What the server did with it, shown on the document's page")
+
+
 class SummaryRequest(BaseModel):
     kind: Literal["tag", "correspondent"]
     value: str = Field(min_length=1, max_length=300)
@@ -126,6 +135,27 @@ def full(conn: sqlite3.Connection, doc: sqlite3.Row) -> dict:
         } for page in pages],
     })
     return out
+
+
+def caller(request: Request) -> dict:
+    """The token this request came with (checked by the app's guard)."""
+    return request.state.api_token
+
+
+def server_entry(entry: dict) -> dict:
+    return {"server": entry["server"], "updated_at": entry["updated_at"], **entry["manifest"].model_dump()}
+
+
+def delivery(conn: sqlite3.Connection, row: sqlite3.Row) -> dict:
+    doc = _document(conn, row["document_id"])
+    manifest = servers.Manifest.model_validate_json(row["manifest"])
+    return {
+        "id": row["id"], "status": row["status"], "requested_by": row["requested_by"],
+        "created_at": row["created_at"], "ready_at": row["ready_at"], "collected_at": row["collected_at"],
+        "data": json.loads(row["data"]) if row["data"] else None, "notes": json.loads(row["notes"] or "[]"),
+        "error": row["error"], "reply": row["reply"],
+        "document": full(conn, doc) if manifest.include_text else brief(conn, doc),
+    }
 
 
 def create_api() -> FastAPI:
@@ -236,6 +266,78 @@ def create_api() -> FastAPI:
         rows = {row["id"]: row for row in conn.execute(
             f"SELECT * FROM documents WHERE id IN ({','.join('?' * len(ids))})", ids)} if ids else {}
         return [brief(conn, rows[i]) for i in ids if i in rows]
+
+    # ---- connected servers ---------------------------------------------------
+
+    @api.put("/capabilities", summary="Publish what this server does and what it wants with a document")
+    def capabilities_put(manifest: servers.Manifest, request: Request, conn=Depends(get_conn)):
+        """One manifest per token; this replaces the one before. DMS suggests
+        sending a document here when it matches `accepts`, and fills in
+        `fields` for each document sent. Documents already queued keep the
+        manifest they were sent with."""
+        token = caller(request)
+        servers.publish(conn, token["id"], manifest)
+        return server_entry(servers.server(conn, token["name"]))
+
+    @api.get("/capabilities", summary="The manifest this server published")
+    def capabilities_get(request: Request, conn=Depends(get_conn)):
+        entry = servers.server(conn, caller(request)["name"])
+        if entry is None:
+            raise HTTPException(404, "This token has published no capabilities")
+        return server_entry(entry)
+
+    @api.delete("/capabilities", summary="Stop being offered documents", status_code=204)
+    def capabilities_delete(request: Request, conn=Depends(get_conn)):
+        servers.withdraw(conn, caller(request)["id"])
+
+    @api.get("/servers", summary="Every connected server that published capabilities")
+    def servers_list(conn=Depends(get_conn)):
+        return {"servers": [server_entry(entry) for entry in servers.servers(conn)]}
+
+    @api.get("/documents/{document_id}/suggested-servers", summary="Servers this document seems to be for")
+    def suggested_servers(document_id: int, conn=Depends(get_conn)):
+        """Matched on the servers' `accepts` (type, tag, correspondent,
+        keywords); free, no API call. Servers it was already sent to are left out."""
+        return {"suggestions": servers.suggestions(conn, _document(conn, document_id))}
+
+    @api.post("/documents/{document_id}/send", summary="Send a document to a connected server", status_code=202)
+    def send(document_id: int, body: SendRequest, request: Request, conn=Depends(get_conn)):
+        """DMS fills in the details the server asked for in the background
+        (fields without a `source` are read by Claude: costs API money, and
+        never for a local_only document); the server then collects it."""
+        _document(conn, document_id)
+        try:
+            delivery_id = servers.send(conn, document_id, body.server, f"api:{caller(request)['name']}")
+        except servers.SendError as exc:
+            raise HTTPException(exc.status, str(exc))
+        row = conn.execute("SELECT * FROM deliveries WHERE id = ?", (delivery_id,)).fetchone()
+        return {"id": row["id"], "server": body.server, "status": row["status"]}
+
+    @api.get("/deliveries", summary="Documents sent to this server")
+    def deliveries(request: Request, status: Literal["ready", "preparing", "collected", "failed", "all"] = "ready",
+                   limit: int = Query(20, ge=1, le=100), after: int = Query(0, ge=0, description="Only ids above this"),
+                   conn=Depends(get_conn)):
+        where, args = "token_id = ? AND id > ?", [caller(request)["id"], after]
+        if status != "all":
+            where += " AND status = ?"
+            args.append(status)
+        rows = conn.execute(f"SELECT * FROM deliveries WHERE {where} ORDER BY id LIMIT ?", args + [limit + 1]).fetchall()
+        return {"deliveries": [delivery(conn, row) for row in rows[:limit]], "has_more": len(rows) > limit}
+
+    @api.get("/deliveries/{delivery_id}", summary="One document sent to this server")
+    def delivery_get(delivery_id: int, request: Request, conn=Depends(get_conn)):
+        row = conn.execute("SELECT * FROM deliveries WHERE id = ? AND token_id = ?",
+                           (delivery_id, caller(request)["id"])).fetchone()
+        if row is None:
+            raise HTTPException(404, "No such delivery for this server")
+        return delivery(conn, row)
+
+    @api.post("/deliveries/{delivery_id}/collected", summary="Say a delivery has been taken in")
+    def delivery_collected(delivery_id: int, request: Request, body: Collected | None = None,
+                           conn=Depends(get_conn)):
+        if not servers.collected(conn, delivery_id, caller(request)["id"], (body or Collected()).note):
+            raise HTTPException(404, "No such delivery for this server")
+        return delivery_get(delivery_id, request, conn)
 
     @api.post("/ask", summary="Ask a question; Claude answers from the documents only")
     def ask(body: Question, conn=Depends(get_conn)):
