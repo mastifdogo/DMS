@@ -7,7 +7,7 @@
   <div class="filters">
     <label>Tag
       <select name="tag" class="filter"><option value="">Any</option>
-        {% for name in all_tags %}<option {% if name == filters.tag %}selected{% endif %}>{{ name }}</option>{% endfor %}
+        {% for name, depth, part in all_tags %}<option value="{{ name }}" {% if name == filters.tag %}selected{% endif %}>{{ "\u00a0\u00a0\u00a0" * depth }}{{ part }}</option>{% endfor %}
       </select></label>
     <label>Type
       <select name="doc_type" class="filter"><option value="">Any</option>

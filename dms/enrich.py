@@ -55,7 +55,7 @@ class Enrichment(BaseModel):
     @classmethod
     def _tags(cls, value: list[str]) -> list[str]:
         # Claude never decides what is local_only: that tag is the owner's.
-        cleaned = [" ".join(tag.lower().split()) for tag in value]
+        cleaned = [ingest.normalise_tag(tag) for tag in value]
         return [tag for tag in dict.fromkeys(cleaned) if tag and tag != ingest.LOCAL_ONLY][:10]
 
 

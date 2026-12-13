@@ -36,14 +36,18 @@ def documents_for(conn: sqlite3.Connection, kind: str, value: str) -> tuple[list
     were held back because they are local_only."""
     if kind == "tag":
         where = ("EXISTS (SELECT 1 FROM document_tags dt JOIN tags t ON t.id = dt.tag_id"
-                 " WHERE dt.document_id = d.id AND t.name = ?)")
+                 " WHERE dt.document_id = d.id AND (t.name = ? OR substr(t.name, 1, ?) = ?))")
+        # A tag's subtags belong to it: "finance" covers "finance/taxes".
+        tag = value.strip().lower().rstrip("/")
+        params: tuple = (tag, len(tag) + 1, tag + "/")
     elif kind == "correspondent":
         where = "d.correspondent = ? COLLATE NOCASE"
+        params = (value,)
     else:
         raise SummaryError("A summary can be written for a tag or for a correspondent.")
     rows = conn.execute(
         f"SELECT d.* FROM documents d WHERE d.status = 'done' AND {where}"
-        " ORDER BY COALESCE(d.document_date, substr(d.created_at, 1, 10)), d.id", (value,)).fetchall()
+        " ORDER BY COALESCE(d.document_date, substr(d.created_at, 1, 10)), d.id", params).fetchall()
     return [row for row in rows if not row["local_only"]], sum(1 for row in rows if row["local_only"])
 
 

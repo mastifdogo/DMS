@@ -1,4 +1,5 @@
-"""The worker service: polls the consume folder and the ingest share, and runs queued jobs.
+"""The worker service: polls the consume folder, runs queued jobs and keeps the Samba
+share's folders up to date.
 
 It starts whether or not the NAS is there. While /data is unavailable it does
 nothing but check again; it never falls back to the container's disk."""
@@ -12,7 +13,7 @@ import sqlite3
 import threading
 import time
 
-from . import batch, claude, claude_steps, db, ingest, jobs, pipeline, servers, share, sidecar, storage
+from . import batch, claude, claude_steps, db, ingest, jobs, pipeline, servers, sidecar, smb, storage
 from .config import Settings, get_settings
 from .extract import ExtractError
 
@@ -81,6 +82,12 @@ def run_once(conn: sqlite3.Connection, settings: Settings | None = None, scan: b
     summary = {"nas_ok": status.ok, "nas_reason": status.reason, "ingested": 0, "jobs": 0}
     db.kv_set(conn, "worker_heartbeat", str(time.time()))
     db.kv_set(conn, "worker_nas", "ok" if status.ok else status.reason)
+    try:
+        # The Samba share's folders: links on the container's own disk, so
+        # they are kept up to date whether or not the NAS answers.
+        smb.refresh(conn, settings)
+    except Exception:
+        log.exception("updating the Samba share's folders failed")
     if not status.ok:
         return summary
     try:
@@ -93,13 +100,6 @@ def run_once(conn: sqlite3.Connection, settings: Settings | None = None, scan: b
     except storage.StorageUnavailable as exc:
         summary.update(nas_ok=False, nas_reason=str(exc))
         return summary
-    try:
-        # The NFS ingest share, as often as Settings → Ingest share says (it keeps its own clock).
-        taken = share.poll(conn, settings)
-        if taken is not None:
-            summary["share"] = taken
-    except Exception:
-        log.exception("ingest share check failed")
     try:
         claude_steps.resume_waiting(conn, settings)
         last_poll = float(db.kv_get(conn, "batch_last_poll", "0"))

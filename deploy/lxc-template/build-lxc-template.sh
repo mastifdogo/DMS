@@ -23,12 +23,14 @@ BASE_PACKAGES=(systemd-sysv dbus login iproute2 iputils-ping ifupdown isc-dhcp-c
 	ca-certificates curl less nano procps tzdata)
 # Units to enable in the image.
 UNITS=(dms-firstboot.service dms-web.service dms-worker.service dms-backup.timer caddy.service
-	dms-update.timer dms-update.path dms-tls.path)
+	dms-update.timer dms-update.path dms-tls.path dms-smb.path)
 # OCR languages whose data must be in the image.
 LANGS=(eng fra osd)
 # Files that must exist in the finished image; the build fails if one is missing.
 REQUIRE=(usr/bin/login sbin/init usr/sbin/sshd usr/bin/tesseract usr/bin/ocrmypdf usr/bin/pdftoppm
 	usr/bin/pdftotext usr/bin/gs usr/bin/unpaper usr/bin/pngquant usr/bin/sqlite3 usr/bin/caddy usr/bin/openssl
+	usr/sbin/smbd usr/bin/smbpasswd usr/bin/pdbedit usr/bin/testparm etc/systemd/system/dms-smb.service
+	etc/samba/smb.conf etc/samba/dms-users.map
 	etc/systemd/system/caddy.service.d/dms.conf
 	opt/dms/venv/bin/python opt/dms/venv/bin/uvicorn opt/dms/prompts
 	usr/local/bin/dms usr/local/sbin/dms-firstboot usr/local/sbin/dms-update etc/dms/update-repo
@@ -194,13 +196,20 @@ fi
 # And that it runs: the same binaries, user and libraries the container will have.
 in_root runuser -u $APP -- sh -c 'cd /tmp && $SMOKE_TEST' || { echo "the smoke test failed inside the image" >&2; exit 1; }
 
+# Samba is installed but off until it is switched on in Settings, with
+# DMS's own smb.conf (no shares yet) and no NetBIOS.
+in_root grep -q "^# Written by DMS" /etc/samba/smb.conf || { echo "/etc/samba/smb.conf is not DMS's" >&2; exit 1; }
+in_root testparm -s /etc/samba/smb.conf >/dev/null 2>&1 || { echo "testparm refuses /etc/samba/smb.conf" >&2; exit 1; }
+for u in smbd.service nmbd.service; do
+	if in_root systemctl is-enabled "\$u" >/dev/null 2>&1; then echo "\$u must be off in the image" >&2; exit 1; fi
+done
 [ "\$(in_root id -un caddy)" = caddy ] || { echo "the image has no caddy user" >&2; exit 1; }
 # Caddy's unit must be the one that lets it open ports 80 and 443 as its own user.
 in_root sh -c 'grep -q "^AmbientCapabilities=.*CAP_NET_BIND_SERVICE" /usr/lib/systemd/system/caddy.service /lib/systemd/system/caddy.service 2>/dev/null' ||
 	{ echo "caddy.service does not grant CAP_NET_BIND_SERVICE" >&2; exit 1; }
-# DMS's own units that talk NFS (backups, the ingest share, the page's Test
-# buttons) must connect from a reserved port, as a NAS expects.
-for unit in dms-web dms-worker dms-backup; do
+# DMS's own units that talk NFS (backups and the page's Test button) must
+# connect from a reserved port, as a NAS expects.
+for unit in dms-web dms-backup; do
 	in_root grep -q "^AmbientCapabilities=CAP_NET_BIND_SERVICE" /etc/systemd/system/\$unit.service ||
 		{ echo "\$unit.service does not grant CAP_NET_BIND_SERVICE (needed for NFS)" >&2; exit 1; }
 done
@@ -209,6 +218,7 @@ done
 for f in etc/$APP/$APP.env etc/$APP/provisioned var/lib/$APP/$APP.db root/$APP-admin-password root/$APP-api-token \\
 	var/lib/$APP/update-config/run-now var/lib/$APP/update-config/auto var/lib/$APP/update-status/status.json var/lib/$APP/update-status/.fresh \\
 	var/lib/$APP/claude-api-key var/lib/$APP/tls-config/request var/lib/$APP/update-status/tls.json \\
+	var/lib/$APP/smb-config/request var/lib/$APP/update-status/smb.json \\
 	etc/caddy/dms/Caddyfile etc/caddy/dms/root.crt; do
 	[ ! -e "\$root/\$f" ] || { echo "the image must not contain /\$f" >&2; exit 1; }
 done
@@ -222,6 +232,8 @@ done
 if find "\$root/var/lib/caddy" "\$root/root" "\$root/etc/caddy" \\( -name '*.key' -o -name 'root.crt' -o -name 'intermediate.crt' \\) 2>/dev/null | grep -q .; then
 	echo "the image contains certificate or key files under /var/lib/caddy, /root or /etc/caddy" >&2; exit 1
 fi
+# Samba's machine identity and passwords are made when smbd first runs in each container.
+rm -f "\$root"/var/lib/samba/private/secrets.tdb "\$root"/var/lib/samba/private/passdb.tdb
 rm -f "\$root"/etc/ssh/ssh_host_*
 : >"\$root/etc/machine-id"
 rm -f "\$root/var/lib/dbus/machine-id" "\$root/etc/hostname"

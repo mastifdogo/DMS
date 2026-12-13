@@ -146,38 +146,54 @@ included, must change its address to `https://<name>` and be given the root
 - `/etc/dms/dms.env` holds the Claude API key. Keep a copy of the
   key somewhere safe, not on the share.
 
-## The ingest share
+## The Samba share
 
-Scanners and phones can save straight into an NFS export that DMS empties:
-**Settings → Ingest share**. It is separate from the backup export (it can
-be on the same NAS; give it a dataset or folder of its own).
+Desktops on the network can browse every document as files and drop new
+ones in: **Settings → Samba share**. Tick **Share the documents over Samba**,
+choose a login name and a password (8 characters or more; it is for the
+share only, not for the web page), then **Save**. Within a few seconds smbd
+is running, and the card shows the addresses:
 
-- Fill in the server, export path, folder (empty for the whole export), user
-  and group ids, and how often to check (1 to 60 minutes), tick **Take in
-  documents from this share**, press **Test** (it counts the documents
-  waiting and checks DMS may write and delete there), then **Save**.
-- The worker checks it at that interval. Every folder in it is searched, so
-  the dated folders scanners make are found; the folders are left in place.
-  A file is taken once its size and time are the same at two checks in a
-  row, so one still being written waits. It is then taken in exactly as an
-  upload is (same duplicate check, OCR and naming), and deleted from the
-  share only once it is stored under `/data`. A duplicate of a document DMS
-  already has is deleted from the share too.
-- Taken: PDF, JPEG, PNG, TIFF and HEIC. Other types are left on the share
-  and listed on **Status**. Names starting with a dot, and names ending in
-  `.part`, `.tmp`, `.crdownload` or `~`, are left alone (files still being
-  copied).
-- A file that fails is left and tried again at the next check; after three
-  failures it is moved to `failed/` on the share with a `<name>.error.txt`
-  beside it saying why, and listed on **Status**. Put it back in the share
-  to try again. `failed/` itself is never read.
-- A folder named `local_only` anywhere in the path keeps its documents away
-  from Claude, as in the consume folder.
-- **Status** shows the last check, what is waiting and what failed;
-  `dms doctor` shows the last check too. NFS has no password, so only the
-  admin can change these settings. On the NAS: NFSv4 on, the export limited
-  to this container's address, and a Mapall user that owns the dataset, so
-  DMS can delete what it has taken.
+- Windows: `\\<container address>\Documents` (File Explorer's address bar, or
+  **Map network drive**). Type the address: Debian 13 has no package that
+  makes the container show up under **Network** by itself.
+- Mac: Finder → **Go → Connect to Server** → `smb://<container address>/Documents`.
+- Linux: `smb://<container address>/Documents` in the file manager.
+
+**Documents** is read-only. It has a folder for each tag and a subfolder for
+each subtag: the tag `finance/taxes` is the folder `Finance › Taxes`. Each
+document is named by its date, correspondent and title, for example
+`2025-03-14 Hydro One - Bill.pdf`. The searchable PDF is shown once there is
+one, and the original until then. A document with several tags is in each of
+their folders. One without tags is in `Untagged`. A change of tags or
+details shows within a minute. The folders hold only links, kept by the
+worker in `/var/lib/dms/smb-view` on the container's disk, so nothing is
+copied and nothing extra goes on the NAS. Documents tagged `local_only` are
+left out unless **Include documents tagged local_only** is ticked.
+`dms smb folders` rebuilds the folders on the spot.
+
+**Import** (on unless unticked) is the `consume` folder on the NAS. A file
+saved there is taken in like an upload once it has stopped changing, and
+then it leaves the folder. A folder named `local_only` inside it keeps its
+documents away from Claude. Mac's `._` and `.DS_Store` files are refused.
+While the NAS is unavailable, Import can't be opened, and nothing is written
+to the container's disk in its place.
+
+Tags and subtags: on a document's page, type tags separated by commas, and
+write a subtag as a path from the general to the specific: `finance/taxes/2025`.
+Search's Tag filter shows them as a tree, and choosing a tag also finds its
+subtags' documents. Claude uses existing subtags when it tags a document.
+
+How it is set up: the app cannot change Samba itself. Saving writes a
+request that `dms-smb.service` (root, started by `dms-smb.path`) checks
+again and applies: it writes `/etc/samba/smb.conf` (any earlier one is kept
+as `smb.conf.before-dms`) and the login name map, hands the password to
+Samba, which keeps only its hash, and starts or stops `smbd` (and `wsdd`, if you installed it yourself).
+DMS never stores the password. NetBIOS (`nmbd`) stays off, and only SMB 2 and
+newer is spoken. If something is wrong: `journalctl -u dms-smb -u smbd`, and
+`testparm -s`. To change the password from the console:
+`smbpasswd dms` (the Samba account is always `dms`; the login name you chose
+is mapped to it).
 
 ## Restoring into a new container
 

@@ -102,7 +102,7 @@ Search or list. All parameters are optional.
 | Parameter | Meaning |
 |---|---|
 | `q` | Words to search for; every word must match, the last as a prefix |
-| `tag`, `doc_type`, `correspondent` | Exact filters |
+| `tag`, `doc_type`, `correspondent` | Exact filters; `tag` also finds the documents of its subtags (`tag=finance` finds `finance/taxes`) |
 | `date_from`, `date_to` | `YYYY-MM-DD`, on the document's date (or arrival date if it has none) |
 | `updated_since` | ISO time; only documents changed since then, for keeping a copy in step |
 | `limit` (1-200, default 50), `offset` | Paging; `has_more` says whether to ask again |
@@ -160,7 +160,8 @@ All three answer 503 while the NAS is unavailable.
 
 Send only the fields to change: `title`, `summary`, `document_date`
 (`YYYY-MM-DD`, or `null` to clear), `correspondent`, `doc_type`, `tags` (a
-list that replaces all tags). Adding the tag `local_only` stops the document
+list that replaces all tags; a subtag is written as a path from the general
+to the specific, `finance/taxes/2025`, and folders on the Samba share follow it). Adding the tag `local_only` stops the document
 from being sent to Claude from then on. Returns the full document. A document
 changed this way counts as edited by hand: Claude will not overwrite those
 fields later.

@@ -426,6 +426,41 @@ def cmd_tls(args) -> int:
     return 0
 
 
+def cmd_smb(args) -> int:
+    """The Samba share (Settings → Samba share). Root only, apart from `folders`."""
+    from . import smb
+
+    settings = get_settings()
+    try:
+        if args.action == "apply-requests":   # root, from dms-smb.service: what the Settings page asked for
+            ok, message = smb.apply_requests(settings)
+            print(message, file=sys.stdout if ok else sys.stderr)
+            return 0   # recorded for the Settings page; a refused change is not a failed unit
+        if args.action == "setup":            # the installer
+            if os.geteuid() != 0:
+                raise smb.SmbError("run this as root")
+            print(smb.setup(settings))
+            return 0
+        if args.action == "folders":          # rebuild the share's folders now
+            if os.geteuid() == 0:
+                _drop_to_service_user()
+            conn = db.connect(settings.db_path)
+            try:
+                state = smb.refresh(conn, settings, force=True)
+            finally:
+                conn.close()
+            if state is None:
+                print("the Samba share is off (Settings → Samba share)")
+            else:
+                print(f"{state['documents']} documents in {state['links']} places; "
+                      f"{state['added']} added, {state['removed']} removed")
+            return 0
+    except smb.SmbError as exc:
+        print(f"dms smb: {exc}", file=sys.stderr)
+        return 1
+    return 2
+
+
 def cmd_upgrade_tls(args) -> int:
     """Bring an install from before HTTPS up to date. Does nothing that is
     already done, so the installer runs it on every upgrade."""
@@ -642,7 +677,7 @@ def cmd_doctor(args) -> int:
                    f"{waiting} document(s) not written yet; the worker writes them when the NAS is there")
         if auth.user_count(conn) == 0 and settings.auth_enabled:
             report("warn", "login", "no login exists yet: run `dms create-admin`")
-        from . import backup, share
+        from . import backup
 
         cfg = backup.load(conn)
         last = backup.last(conn)
@@ -652,10 +687,6 @@ def cmd_doctor(args) -> int:
             report("warn", "backups", f"to {backup.where(cfg)}; the last one failed: {last['message']}")
         else:
             report("ok", "backups", f"to {backup.where(cfg)}" + ("" if last else ", none made yet"))
-        if version >= 6 and share.load(conn)["enabled"]:
-            seen = share.last(conn)
-            report("ok" if seen is None or seen["ok"] else "warn", "ingest share",
-                   share.label(share.load(conn)) + (f": {seen['message']}" if seen else ", not checked yet"))
         conn.close()
         if settings.db_path.resolve().is_relative_to(data.resolve()):
             report("FAIL", "database location", f"the database is inside {data}; it must be on this machine's own disk, never on the NAS")
@@ -821,6 +852,10 @@ def main(argv: list[str] | None = None) -> int:
     tls_parser.add_argument("name", nargs="?", help="a hostname or IPv4 address, e.g. dms.lan")
     tls_parser.set_defaults(func=cmd_tls)
 
+    smb_parser = sub.add_parser("smb", help="the Samba share: folders (rebuild them now) | apply-requests | setup")
+    smb_parser.add_argument("action", choices=["folders", "apply-requests", "setup"])
+    smb_parser.set_defaults(func=cmd_smb)
+
     upgrade = sub.add_parser("upgrade-tls", help="set up HTTPS on an install from before it (safe to run again)")
     upgrade.add_argument("--verbose", action="store_true", help="print the full notice even if HTTPS was already set up")
     upgrade.set_defaults(func=cmd_upgrade_tls)
@@ -854,7 +889,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     _logging()
     get_settings()  # read the env file (root:dms 0640) before giving up root
-    if args.func not in (cmd_doctor, cmd_tls, cmd_upgrade_tls, cmd_motd):
+    if args.func not in (cmd_doctor, cmd_tls, cmd_smb, cmd_upgrade_tls, cmd_motd):   # these need root, or drop it themselves
         # Run as the service user, so nothing in /data or the database ends up owned by root.
         # A backup keeps the right to connect from a reserved port, for an NFS export.
         _drop_to_service_user(keep_bind_capability=args.func is cmd_backup)

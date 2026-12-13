@@ -68,9 +68,11 @@ class Filters:
         if self.tag:
             clauses.append(
                 "EXISTS (SELECT 1 FROM document_tags dt JOIN tags t ON t.id = dt.tag_id"
-                " WHERE dt.document_id = d.id AND t.name = ?)"
+                " WHERE dt.document_id = d.id AND (t.name = ? OR substr(t.name, 1, ?) = ?))"
             )
-            params.append(self.tag)
+            # A tag finds its subtags' documents too: "finance" finds "finance/taxes".
+            tag = self.tag.strip().lower().rstrip("/")
+            params.extend([tag, len(tag) + 1, tag + "/"])
         if self.doc_type:
             clauses.append("d.doc_type = ?")
             params.append(self.doc_type)

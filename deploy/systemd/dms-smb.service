@@ -1,0 +1,12 @@
+# /etc/systemd/system/dms-smb.service: writes /etc/samba/smb.conf, sets the
+# share's password and starts or stops smbd when the app asks (dms-smb.path).
+# Runs as root. The app only writes the request; every value is checked again
+# here, and the password is handed to Samba, which keeps only its hash.
+[Unit]
+Description=dms Samba share settings
+After=dms-firstboot.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/dms smb apply-requests
+TimeoutStartSec=2min

@@ -1,0 +1,11 @@
+# /etc/systemd/system/dms-smb.path: applies the Samba share's settings the
+# moment the app asks (Settings → Samba share).
+[Unit]
+Description=Apply the dms Samba share settings when the app asks
+
+[Path]
+PathExists=/var/lib/dms/smb-config/request
+Unit=dms-smb.service
+
+[Install]
+WantedBy=paths.target

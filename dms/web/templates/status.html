@@ -47,16 +47,6 @@
     {% elif backup_last and not backup_last.ok %}<div class="notice error" role="alert">{{ backup_last.message }}</div>{% endif %}
   </section>
 
-  <section class="card" id="share">
-    <h2>Ingest share</h2>
-    <dl>
-      <dt>Share</dt><dd>{% if share_cfg.enabled %}<code>{{ share_label }}</code>, checked every {{ "minute" if share_cfg.interval == 1 else share_cfg.interval ~ " minutes" }}{% else %}<span class="badge">off</span>{% endif %}</dd>
-      <dt>Last check</dt><dd>{% if share_last %}<span class="badge {{ 'ok' if share_last.ok else 'danger' }}">{{ 'ok' if share_last.ok else 'failed' }}</span> {{ share_last.at|epoch }}{% else %}never{% endif %}</dd>
-    </dl>
-    {% if share_last and share_last.ok %}<p class="small">{{ share_last.message }}</p>
-    {% elif share_last %}<div class="notice error" role="alert">{{ share_last.message }}</div>{% endif %}
-    <p class="small muted">Set on <a href="/settings#share">Settings</a>.</p>
-  </section>
 
   {% if settings.behind_caddy %}
   <section class="card">
@@ -129,16 +119,6 @@
   <tbody>{% for row in consume %}
     <tr><td>{{ row.path }}</td><td>{{ row.size_bytes|bytes }}</td>
         <td>{% if row.state == 'waiting' %}waiting until it stops changing{% else %}{{ row.state }}{% if row.note %}: {{ row.note }}{% endif %}{% endif %}</td></tr>
-  {% endfor %}</tbody>
-</table></div>
-{% endif %}
-{% if share_seen %}
-<h2>On the ingest share</h2>
-<div class="table-wrap"><table>
-  <thead><tr><th>File</th><th>Size</th><th>State</th></tr></thead>
-  <tbody>{% for row in share_seen %}
-    <tr><td>{{ row.path }}</td><td>{{ row.size_bytes|bytes }}</td>
-        <td>{% if row.state == 'waiting' %}waiting until it stops changing{% else %}<span class="badge {{ 'danger' if row.state in ('error', 'failed') else '' }}">{{ row.state }}</span>{% if row.note %} {{ row.note }}{% endif %}{% endif %}</td></tr>
   {% endfor %}</tbody>
 </table></div>
 {% endif %}
