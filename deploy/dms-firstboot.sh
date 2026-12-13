@@ -84,7 +84,7 @@ if ! timeout 20 mountpoint -q "$DATA_DIR" 2>/dev/null; then
 elif ! timeout 30 runuser -u "$APP" -- sh -c "t=\$(mktemp '$DATA_DIR/.dms-write-test.XXXXXX') && rm -f \"\$t\"" 2>/dev/null; then
 	data_state="not writable"
 else
-	timeout 30 runuser -u "$APP" -- mkdir -p "$DATA_DIR/consume" "$DATA_DIR/originals" "$DATA_DIR/archive" "$DATA_DIR/backups" ||
+	timeout 30 runuser -u "$APP" -- mkdir -p "$DATA_DIR/consume" "$DATA_DIR/originals" "$DATA_DIR/archive" ||
 		data_state="not writable"
 fi
 case "$data_state" in

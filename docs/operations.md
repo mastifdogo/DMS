@@ -28,7 +28,7 @@ DMS installs new releases from GitHub itself (since 0.2.1; a container older tha
 
 What an update does, in order: finds the newest published release of
 `mastifdogo/DMS` (pre-releases are skipped); downloads it and checks it
-against the release's `SHA256SUMS`; backs up the database (to the place
+against the release's `SHA256SUMS`; backs up the database (to the NFS export
 chosen on Settings → Backups);
 keeps a copy of the installed version; runs the release's installer; restarts
 DMS; and checks that it answers. If the installer fails or DMS does
@@ -38,14 +38,15 @@ Things to know:
 
 - The container must reach `github.com` (and `pypi.org` or Debian's servers
   when a release changes its Python or Debian packages).
-- **No backup, no update.** If the backup place (Settings → Backups) cannot
-  be written, the update stops before changing anything. `dms doctor` says what is
+- **No backup, no update.** Until an NFS export is set on Settings →
+  Backups, or while it cannot be written, the update stops before changing
+  anything, and the Updates page says which. `dms doctor` says what is
   wrong. The one exception is the update a new container asks for at first
   boot, when the database is minutes old and there is nothing to back up.
 - Going back restores the program, not the database. A release that changes
   the database layout says so in its notes; for those, take a Proxmox
   snapshot first, which is the only complete way back. The backup the update
-  made is in `/data/backups` either way.
+  made is on the NFS export either way.
 - The app itself cannot choose what gets installed. It can only ask "check
   now" and switch "automatic" on or off; a separate root program,
   `/usr/local/sbin/dms-update`, does the rest, and takes the repository
@@ -112,21 +113,23 @@ included, must change its address to `https://<name>` and be given the root
 ## Backups
 
 - **Database:** `dms-backup.timer` writes a consistent copy every night to
-  the place chosen on **Settings → Backups**, and so does every update
+  the NFS export set on **Settings → Backups**, and so does every update
   before it installs anything. By hand: **Back up now** on that page, or
-  `systemctl start dms-backup`.
-  - **NAS folder at /data** (the default): `/data/backups/dms-<date>.db`, the
-    newest 14 kept.
-  - **NFS export:** DMS writes to the export itself over NFSv4.2 (TCP port
-    2049); nothing is mounted, so no host bind mount or `chown` is needed for
-    it. Each backup is a folder, `dms-YYYY-MM-DD_HH-MM-SS+ZZZZ/dms.db`,
-    removed after the days you choose. Fill in the server, export path,
-    folder, user and group ids, press **Test**, then **Save**. On the NAS:
-    NFSv4 on, the export limited to this container's address, a Mapall
-    user that owns only that dataset, **Allow non-root mount** off (DMS
-    connects from a reserved port), and periodic snapshots of the dataset.
-    NFS has no password, so only the admin can change this.
-    **Show backups** lists the newest; **Download** gives you one's database.
+  `systemctl start dms-backup`. It is the only place a backup goes: until
+  one is set, there are no backups and updates install nothing (Settings and
+  Status say "not set up"). Releases before 0.9 could also write to
+  `/data/backups`; that choice is gone, and the files already there are left
+  alone (delete them when you no longer need them).
+  - DMS writes to the export itself over NFSv4.2 (TCP port 2049); nothing is
+    mounted, so no host bind mount or `chown` is needed for it. Each backup
+    is a folder, `dms-YYYY-MM-DD_HH-MM-SS+ZZZZ/dms.db`, removed after the
+    days you choose. Fill in the server, export path, folder, user and group
+    ids, press **Test**, then **Save**. On the NAS: NFSv4 on, the export
+    limited to this container's address, a Mapall user that owns only that
+    dataset, **Allow non-root mount** off (DMS connects from a reserved
+    port), and periodic snapshots of the dataset. NFS has no password, so
+    only the admin can change this.
+  - **Show backups** lists the newest; **Download** gives you one's database.
     On the console: `dms backup --list` and `dms backup --fetch <name>`.
 - **Documents:** originals and searchable PDFs are on the NAS already; back
   up the NAS.
@@ -143,6 +146,39 @@ included, must change its address to `https://<name>` and be given the root
 - `/etc/dms/dms.env` holds the Claude API key. Keep a copy of the
   key somewhere safe, not on the share.
 
+## The ingest share
+
+Scanners and phones can save straight into an NFS export that DMS empties:
+**Settings → Ingest share**. It is separate from the backup export (it can
+be on the same NAS; give it a dataset or folder of its own).
+
+- Fill in the server, export path, folder (empty for the whole export), user
+  and group ids, and how often to check (1 to 60 minutes), tick **Take in
+  documents from this share**, press **Test** (it counts the documents
+  waiting and checks DMS may write and delete there), then **Save**.
+- The worker checks it at that interval. Every folder in it is searched, so
+  the dated folders scanners make are found; the folders are left in place.
+  A file is taken once its size and time are the same at two checks in a
+  row, so one still being written waits. It is then taken in exactly as an
+  upload is (same duplicate check, OCR and naming), and deleted from the
+  share only once it is stored under `/data`. A duplicate of a document DMS
+  already has is deleted from the share too.
+- Taken: PDF, JPEG, PNG, TIFF and HEIC. Other types are left on the share
+  and listed on **Status**. Names starting with a dot, and names ending in
+  `.part`, `.tmp`, `.crdownload` or `~`, are left alone (files still being
+  copied).
+- A file that fails is left and tried again at the next check; after three
+  failures it is moved to `failed/` on the share with a `<name>.error.txt`
+  beside it saying why, and listed on **Status**. Put it back in the share
+  to try again. `failed/` itself is never read.
+- A folder named `local_only` anywhere in the path keeps its documents away
+  from Claude, as in the consume folder.
+- **Status** shows the last check, what is waiting and what failed;
+  `dms doctor` shows the last check too. NFS has no password, so only the
+  admin can change these settings. On the NAS: NFSv4 on, the export limited
+  to this container's address, and a Mapall user that owns the dataset, so
+  DMS can delete what it has taken.
+
 ## Restoring into a new container
 
 1. Create the container as in [install-proxmox.md](install-proxmox.md), with
@@ -153,13 +189,7 @@ included, must change its address to `https://<name>` and be given the root
 systemctl stop dms-web dms-worker
 ```
 
-   From the NAS folder at `/data`:
-
-```bash
-install -o dms -g dms -m 0640 "$(ls -t /data/backups/dms-*.db | head -n1)" /var/lib/dms/dms.db
-```
-
-   From an NFS export: first enter it on the new container's
+   First enter the backup export on the new container's
    **Settings → Backups** and press **Save**, then:
 
 ```bash

@@ -113,4 +113,4 @@ def test_data_coming_back_is_noticed(no_data, conn):
     no_data.data_dir.mkdir()
     summary = worker.run_once(conn, no_data)
     assert summary["nas_ok"] is True
-    assert sorted(p.name for p in no_data.data_dir.iterdir()) == ["archive", "backups", "consume", "originals"]
+    assert sorted(p.name for p in no_data.data_dir.iterdir()) == ["archive", "consume", "originals"]

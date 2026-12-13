@@ -93,10 +93,6 @@ class Settings:
         return self.data_dir / "archive"
 
     @property
-    def backups_dir(self) -> Path:
-        return self.data_dir / "backups"
-
-    @property
     def languages(self) -> list[str]:
         return [lang for lang in self.ocr_langs.split("+") if lang]
 

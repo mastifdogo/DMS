@@ -1,36 +1,37 @@
-"""Where the database backup goes, chosen on Settings → Backups.
+"""Where the database backup goes: the NFS export chosen on Settings → Backups.
 
-Two places, as Ledger offers them:
+DMS writes to the export itself (NFSv4.2 over TCP, nothing is mounted), one
+folder per backup, ``dms-YYYY-MM-DD_HH-MM-SS+ZZZZ/dms.db``, removed after
+``keep_days``. It is the only place a backup goes: until an export is set,
+``run`` refuses, and so does the updater (it installs nothing without a backup).
 
-- ``folder``: the NAS folder the Proxmox host mounts at /data (the default,
-  and the only choice before 0.8): ``/data/backups/dms-YYYYmmdd-HHMMSS.db``,
-  the newest 14 kept.
-- ``nfs``: an NFS export DMS writes to itself (NFSv4.2 over TCP, nothing is
-  mounted), one folder per backup, ``dms-YYYY-MM-DD_HH-MM-SS+ZZZZ/dms.db``,
-  removed after ``keep_days``.
+What is backed up is the database alone: the originals and their sidecar
+files already live on the NAS under /data. The choice is kept in the database
+(``kv``), so it is made on the web page, never in the env file. NFS has no
+password, so only the signed-in admin may change it (DMS has one login, and
+API tokens cannot reach Settings).
 
-What is backed up is the database alone, in both: the originals and their
-sidecar files already live on the NAS under /data. The choice is kept in the
-database (``kv``), so it is made on the web page, never in the env file.
-NFS has no password, so only the signed-in admin may change it (DMS has one
-login, and API tokens cannot reach Settings).
+Before 0.9 a backup could also go to /data/backups. An install that used
+that is "not set up" here until an export is saved.
 """
 
 from __future__ import annotations
 
 import json
 import sqlite3
-from datetime import datetime
+import time
 from pathlib import Path
 
-from . import db, storage
+from . import db
 from . import nfs_client as nfs
 from .config import Settings
 
 KV_KEY = "backup_target"
 PREFIX = "dms"
 FILE_IN_FOLDER = "dms.db"
-DEFAULTS = {"mode": "folder", "server": "", "export": "", "directory": "dms", "uid": 990, "gid": 990, "keep_days": 30}
+LAST_KEY = "backup_last"
+DEFAULTS = {"server": "", "export": "", "directory": "dms", "uid": 990, "gid": 990, "keep_days": 30}
+NOT_SET = "no backup place is set: set up an NFS export under Settings → Backups"
 
 
 class BackupError(Exception):
@@ -38,15 +39,18 @@ class BackupError(Exception):
 
 
 def load(conn: sqlite3.Connection) -> dict:
-    """The saved choice, with defaults for anything missing."""
+    """The saved export, with defaults for anything missing (an empty server: not set up)."""
     try:
         saved = json.loads(db.kv_get(conn, KV_KEY, "") or "{}")
     except ValueError:
         saved = {}
-    cfg = {**DEFAULTS, **{k: v for k, v in saved.items() if k in DEFAULTS}}
-    if cfg["mode"] not in ("folder", "nfs"):
-        cfg["mode"] = "folder"
-    return cfg
+    if saved.get("mode", "nfs") != "nfs":
+        return dict(DEFAULTS)  # the /data/backups folder of 0.8 and earlier: no longer a choice
+    return {**DEFAULTS, **{k: v for k, v in saved.items() if k in DEFAULTS}}
+
+
+def configured(cfg: dict) -> bool:
+    return bool(cfg.get("server") and cfg.get("export"))
 
 
 def _number(value: object) -> object:
@@ -55,17 +59,16 @@ def _number(value: object) -> object:
     return int(text) if text.isdigit() else text
 
 
-def from_form(mode: str, server: str = "", export: str = "", directory: str = "", uid: object = 990,
+def from_form(server: str = "", export: str = "", directory: str = "", uid: object = 990,
               gid: object = 990, keep_days: object = 30) -> tuple[dict, dict[str, str]]:
     """Tidies and checks the Settings form. Returns (choice, {field: problem})."""
-    if mode != "nfs":
-        return {**DEFAULTS, "mode": "folder"}, {}
     target, errors = nfs.check_target(server, export, directory, _number(uid), _number(gid), _number(keep_days))
-    cfg = {"mode": "nfs", "server": target.server, "export": target.export, "directory": target.directory,
+    cfg = {"server": target.server, "export": target.export, "directory": target.directory,
            "uid": target.uid, "gid": target.gid, "keep_days": target.keep_days}
     if errors:
         # Show what was typed, not the defaults check_target fell back to.
-        cfg.update({k: str(v) for k, v in (("uid", uid), ("gid", gid), ("keep_days", keep_days)) if k in errors})
+        cfg.update({k: str(v) for k, v in (("server", server), ("export", export), ("uid", uid), ("gid", gid),
+                                           ("keep_days", keep_days)) if k in errors})
     return cfg, errors
 
 
@@ -75,6 +78,8 @@ def save(conn: sqlite3.Connection, cfg: dict) -> None:
 
 
 def target(cfg: dict) -> nfs.Target:
+    if not configured(cfg):
+        raise BackupError(NOT_SET)
     t, errors = nfs.check_target(cfg["server"], cfg["export"], cfg["directory"], cfg["uid"], cfg["gid"],
                                  cfg["keep_days"])
     if errors:
@@ -83,9 +88,26 @@ def target(cfg: dict) -> nfs.Target:
     return t
 
 
-def where(cfg: dict, settings: Settings) -> str:
+def where(cfg: dict) -> str:
     """The destination, for messages and the page."""
-    return nfs.label(target(cfg)) if cfg["mode"] == "nfs" else str(settings.backups_dir)
+    return nfs.label(target(cfg)) if configured(cfg) else "nowhere yet"
+
+
+def last(conn: sqlite3.Connection) -> dict | None:
+    """The last backup's outcome: {"at", "ok", "message"}, or None before the first."""
+    try:
+        return json.loads(db.kv_get(conn, LAST_KEY, "") or "null")
+    except ValueError:
+        return None
+
+
+def _record(settings: Settings, ok: bool, message: str) -> None:
+    conn = db.connect(settings.db_path)
+    try:
+        db.kv_set(conn, LAST_KEY, json.dumps({"at": time.time(), "ok": ok, "message": message}))
+        conn.commit()
+    finally:
+        conn.close()
 
 
 def _snapshot(settings: Settings, name: str) -> Path:
@@ -108,35 +130,31 @@ def _snapshot(settings: Settings, name: str) -> Path:
     return local
 
 
-def run(settings: Settings, keep: int = 14) -> str:
-    """Backs the database up to the chosen place. Returns a sentence; raises BackupError."""
+def run(settings: Settings) -> str:
+    """Backs the database up to the NFS export. Returns a sentence; raises BackupError."""
     conn = db.connect(settings.db_path)
     try:
         cfg = load(conn)
     finally:
         conn.close()
-    if cfg["mode"] == "nfs":
-        t = target(cfg)
-        local = _snapshot(settings, f"{PREFIX}-nfs-upload.db")
-        try:
-            return nfs.save_backup(t, nfs.backup_folder_name(PREFIX), [(str(local), FILE_IN_FOLDER)], prefixes=[PREFIX])
-        except nfs.NfsError as exc:
-            raise BackupError(f"the backup to {nfs.label(t)} failed: {exc}") from exc
-        finally:
-            local.unlink(missing_ok=True)
-    status = storage.check_data(settings)
-    if not status.ok:
-        raise BackupError(f"NAS unavailable: {status.reason}")
-    settings.backups_dir.mkdir(exist_ok=True)
-    name = f"{PREFIX}-{datetime.now():%Y%m%d-%H%M%S}.db"
-    local = _snapshot(settings, name)
     try:
-        storage.copy_into_data(local, settings.backups_dir / name)
+        message = _run(settings, cfg)
+    except BackupError as exc:
+        _record(settings, False, str(exc))
+        raise
+    _record(settings, True, message)
+    return message
+
+
+def _run(settings: Settings, cfg: dict) -> str:
+    t = target(cfg)
+    local = _snapshot(settings, f"{PREFIX}-nfs-upload.db")
+    try:
+        return nfs.save_backup(t, nfs.backup_folder_name(PREFIX), [(str(local), FILE_IN_FOLDER)], prefixes=[PREFIX])
+    except nfs.NfsError as exc:
+        raise BackupError(f"the backup to {nfs.label(t)} failed: {exc}") from exc
     finally:
         local.unlink(missing_ok=True)
-    for old in sorted(settings.backups_dir.glob(f"{PREFIX}-*.db"))[:-keep]:
-        old.unlink()
-    return f"Saved {settings.backups_dir / name} (keeping the newest {keep})."
 
 
 def list_nfs(cfg: dict) -> list[dict]:

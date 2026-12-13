@@ -12,8 +12,9 @@ certificate once on each device ([docs/https.md](docs/https.md)).
 
 - Install on Proxmox: [docs/install-proxmox.md](docs/install-proxmox.md)
 - Trusting the certificate, names, rebuilds: [docs/https.md](docs/https.md)
-- Updates (DMS installs new releases from GitHub itself), backups, the sidecar
-  file kept next to each document on the NAS, restore:
+- Updates (DMS installs new releases from GitHub itself), backups to an NFS
+  export, the ingest share scanners and phones save into, the sidecar file
+  kept next to each document on the NAS, restore:
   [docs/operations.md](docs/operations.md)
 - The API, for the wiki and other programs: [docs/api.md](docs/api.md)
 
@@ -84,10 +85,9 @@ up once its size and modification time are the same on two polls in a row.
 
 | Where | What |
 |---|---|
-| `/data/consume` | Drop files here. A subfolder named `local_only` tags what is in it; those documents are never sent to the Claude API. Duplicates are moved to `consume/.duplicates`. |
+| `/data/consume` | Drop files here (or have devices save into the NFS ingest share on Settings). A subfolder named `local_only` tags what is in it; those documents are never sent to the Claude API. Duplicates are moved to `consume/.duplicates`. |
 | `/data/originals/YYYY/MM` | Every file exactly as it arrived. |
 | `/data/archive/YYYY/MM` | A searchable PDF/A of each document. |
-| `/data/backups` | Nightly copies of the database. |
 | `/var/lib/dms/dms.db` | The SQLite database, on the container's own disk, never on the NAS. |
 
 `/data` is the NAS. If it is missing, not writable or not responding, the web

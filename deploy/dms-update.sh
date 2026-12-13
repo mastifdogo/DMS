@@ -33,9 +33,10 @@ BIN=/usr/local/bin/$APP
 SERVICES="$APP-web.service $APP-worker.service"
 HEALTH_URL=http://127.0.0.1:8080/healthz # the app itself, behind Caddy; 200 when it works
 ARCH=$(dpkg --print-architecture 2>/dev/null || echo amd64)
-# The database is backed up (dms-backup: to /data/backups or the NFS export
-# chosen on Settings) before anything is installed. If
-# that fails (the NAS is away), nothing is installed.
+# The database is backed up (dms-backup: to the NFS export chosen on
+# Settings → Backups) before anything is installed. If that fails (no export
+# is set, or the NAS is away), nothing is installed. `dms backup` exits 3
+# when no export is set, so the message can say what to do.
 BACKUP_UNIT="$APP-backup.service"
 # Where github.com is. Only the updater's own test changes this.
 GITHUB=${DMS_UPDATE_GITHUB:-https://github.com}
@@ -119,7 +120,12 @@ for f in deploy/install.sh deploy/packages.txt dms/cli.py requirements.lock; do 
 # --- 3. Back up, keep a copy, install, restart ----------------------------------
 if [ -n "$BACKUP_UNIT" ] && [ "$fresh" = no ]; then
 	status running "Backing up before installing $LATEST…"
-	systemctl start "$BACKUP_UNIT" || fail "the database backup failed (is the place on Settings → Backups reachable and writable? journalctl -u dms-backup), so nothing was installed"
+	if ! systemctl start "$BACKUP_UNIT"; then
+		if [ "$(systemctl show -p ExecMainStatus --value "$BACKUP_UNIT" 2>/dev/null)" = 3 ]; then
+			fail "no backups are set up: set up an NFS export under Settings → Backups, then check again (an update installs nothing without a backup)"
+		fi
+		fail "the database backup to the NFS export failed (is it reachable? Settings → Backups → Test; journalctl -u dms-backup), so nothing was installed"
+	fi
 fi
 rm -rf "$CACHE_DIR/previous-lib" "$CACHE_DIR/previous-bin"
 cp -a "$LIB" "$CACHE_DIR/previous-lib"

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from .config import Settings, get_settings
 
-SUBDIRS = ("consume", "originals", "archive", "backups")
+SUBDIRS = ("consume", "originals", "archive")
 
 
 class StorageUnavailable(Exception):

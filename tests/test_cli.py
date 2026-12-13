@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import sqlite3
 import stat
 
 from dms import auth, cli, db
@@ -24,18 +23,12 @@ def test_create_admin_writes_a_private_password_file(env, tmp_path, capsys):
     assert auth.check_login(conn, "admin", password) is not None
 
 
-def test_backup_is_a_valid_database_on_the_nas(env, conn):
-    conn.execute("INSERT INTO kv(key, value, updated_at) VALUES ('probe', 'kept', 'now')")
-    assert cli.main(["backup", "--keep", "2"]) == 0
-    (backup,) = env.backups_dir.glob("dms-*.db")
-    copy = sqlite3.connect(backup)
-    assert copy.execute("SELECT value FROM kv WHERE key = 'probe'").fetchone()[0] == "kept"
+def test_backup_without_an_export_refuses_with_exit_3(env, capsys):
+    # 3 is what the updater turns into "set up an NFS export under Settings → Backups".
+    assert cli.main(["backup"]) == 3
+    assert "set up an NFS export under Settings" in capsys.readouterr().err
+    assert not (env.data_dir / "backups").exists(), "nothing written to the NAS folder"
     assert not any(env.work_dir.glob("*.db"))
-
-
-def test_backup_fails_cleanly_without_the_nas(env):
-    env.data_dir.rmdir()
-    assert cli.main(["backup"]) == 1
 
 
 def test_doctor_reports_and_sets_exit_code(env, capsys):
