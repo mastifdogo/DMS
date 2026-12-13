@@ -10,6 +10,12 @@ sqlite3
 curl
 ca-certificates
 
+# The Samba share desktops browse (Settings → Samba share; off until switched on)
+samba
+samba-common-bin
+# so Windows lists DMS under Network
+wsdd
+
 # HTTPS in front of the app, with its own certificate authority
 caddy
 openssl

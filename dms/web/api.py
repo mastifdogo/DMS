@@ -40,7 +40,8 @@ class DocumentPatch(BaseModel):
     document_date: str | None = Field(None, description="YYYY-MM-DD, or null or empty to clear it")
     correspondent: str | None = Field(None, max_length=300)
     doc_type: str | None = Field(None, max_length=100)
-    tags: list[str] | None = Field(None, description="Replaces all tags. The tag local_only keeps the document "
+    tags: list[str] | None = Field(None, description="Replaces all tags. A subtag is written as a path, "
+                                                     "'finance/taxes'. The tag local_only keeps the document "
                                                      "away from the Claude API.")
 
 
@@ -156,7 +157,7 @@ def create_api() -> FastAPI:
         }
 
     @api.get("/documents", summary="Search or list documents")
-    def documents(q: str = "", tag: str = "", doc_type: str = "", correspondent: str = "", date_from: str = "",
+    def documents(q: str = "", tag: str = Query("", description="a tag; also finds its subtags' documents"), doc_type: str = "", correspondent: str = "", date_from: str = "",
                   date_to: str = "", updated_since: str = Query("", description="ISO time; for keeping a copy in step"),
                   limit: int = Query(50, ge=1, le=200), offset: int = Query(0, ge=0), conn=Depends(get_conn)):
         filters = index.Filters(tag=tag, doc_type=doc_type, correspondent=correspondent, date_from=date_from,

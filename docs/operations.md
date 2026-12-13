@@ -179,6 +179,54 @@ be on the same NAS; give it a dataset or folder of its own).
   to this container's address, and a Mapall user that owns the dataset, so
   DMS can delete what it has taken.
 
+## The Samba share
+
+Desktops on the network can browse every document as files and drop new
+ones in: **Settings → Samba share**. Tick **Share the documents over Samba**,
+choose a login name and a password (8 characters or more; it is for the
+share only, not for the web page), then **Save**. Within a few seconds smbd
+is running, and the card shows the addresses:
+
+- Windows: `\\<container address>\Documents` (File Explorer's address bar, or
+  **Map network drive**). The container also shows up under **Network**.
+- Mac: Finder → **Go → Connect to Server** → `smb://<container address>/Documents`.
+- Linux: `smb://<container address>/Documents` in the file manager.
+
+**Documents** is read-only. It has a folder for each tag and a subfolder for
+each subtag: the tag `finance/taxes` is the folder `Finance › Taxes`. Each
+document is named by its date, correspondent and title, for example
+`2025-03-14 Hydro One - Bill.pdf`. The searchable PDF is shown once there is
+one, and the original until then. A document with several tags is in each of
+their folders. One without tags is in `Untagged`. A change of tags or
+details shows within a minute. The folders hold only links, kept by the
+worker in `/var/lib/dms/smb-view` on the container's disk, so nothing is
+copied and nothing extra goes on the NAS. Documents tagged `local_only` are
+left out unless **Include documents tagged local_only** is ticked.
+`dms smb folders` rebuilds the folders on the spot.
+
+**Import** (on unless unticked) is the `consume` folder on the NAS. A file
+saved there is taken in like an upload once it has stopped changing, and
+then it leaves the folder. A folder named `local_only` inside it keeps its
+documents away from Claude. Mac's `._` and `.DS_Store` files are refused.
+While the NAS is unavailable, Import can't be opened, and nothing is written
+to the container's disk in its place.
+
+Tags and subtags: on a document's page, type tags separated by commas, and
+write a subtag as a path from the general to the specific: `finance/taxes/2025`.
+Search's Tag filter shows them as a tree, and choosing a tag also finds its
+subtags' documents. Claude uses existing subtags when it tags a document.
+
+How it is set up: the app cannot change Samba itself. Saving writes a
+request that `dms-smb.service` (root, started by `dms-smb.path`) checks
+again and applies: it writes `/etc/samba/smb.conf` (any earlier one is kept
+as `smb.conf.before-dms`) and the login name map, hands the password to
+Samba, which keeps only its hash, and starts or stops `smbd` and `wsdd`.
+DMS never stores the password. NetBIOS (`nmbd`) stays off, and only SMB 2 and
+newer is spoken. If something is wrong: `journalctl -u dms-smb -u smbd`, and
+`testparm -s`. To change the password from the console:
+`smbpasswd dms` (the Samba account is always `dms`; the login name you chose
+is mapped to it).
+
 ## Restoring into a new container
 
 1. Create the container as in [install-proxmox.md](install-proxmox.md), with

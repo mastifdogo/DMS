@@ -191,6 +191,13 @@ share**: tick **Take in documents from this share**, choose how often to
 check, press **Test**, then **Save**. DMS takes in each new file and deletes
 it from the share; see [operations.md](operations.md#the-ingest-share).
 
+## A Samba share for desktops (optional)
+
+To browse the documents from Windows, Mac or Linux desktops, switch on
+**Settings → Samba share** and choose a login and password. The documents
+appear in a folder for each tag, read-only, and an Import folder takes in
+whatever is dropped into it. See [operations.md](operations.md#the-samba-share).
+
 ## 10. A test document
 
 Copy a scan into the `consume` folder on the NAS

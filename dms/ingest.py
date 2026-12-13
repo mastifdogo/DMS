@@ -74,12 +74,43 @@ def _free_destination(directory: Path, name: str, sha: str) -> Path:
     return destination
 
 
+TAG_SEPARATOR = "/"
+MAX_TAG_DEPTH = 5
+
+
+def normalise_tag(name: str) -> str:
+    """A tag as it is stored: lowercase, single spaces. A subtag is written as
+    a path from the general to the specific, "finance/taxes/2025": the parts
+    are tidied one by one and empty ones dropped, so " Finance / Taxes/ " is
+    "finance/taxes". The Samba share files documents in these folders."""
+    parts = [re.sub(r"\s+", " ", part).strip().lower() for part in str(name).split(TAG_SEPARATOR)]
+    return TAG_SEPARATOR.join(part for part in parts if part)[:200].strip(TAG_SEPARATOR)
+
+
+def tag_parents(name: str) -> list[str]:
+    """"a/b/c" -> ["a", "a/b"]."""
+    parts = name.split(TAG_SEPARATOR)
+    return [TAG_SEPARATOR.join(parts[:i]) for i in range(1, len(parts))]
+
+
+def tag_tree(names: list[str]) -> list[tuple[str, int, str]]:
+    """Every tag with the parents its subtags imply, in tree order, as
+    (tag, depth, last part): "finance/taxes" alone gives finance and taxes under it."""
+    every = set(names)
+    for name in names:
+        every.update(tag_parents(name))
+    ordered = sorted(every, key=lambda name: name.split(TAG_SEPARATOR))
+    return [(name, name.count(TAG_SEPARATOR), name.rsplit(TAG_SEPARATOR, 1)[-1]) for name in ordered]
+
+
 def set_tags(conn: sqlite3.Connection, document_id: int, names: list[str]) -> None:
     """Replace a document's tags. The `local_only` tag is what keeps a document
     away from the Claude API, so the flag on the document follows it."""
     cleaned: list[str] = []
     for name in names:
-        name = re.sub(r"\s+", " ", name).strip().lower()
+        name = normalise_tag(name)
+        if TAG_SEPARATOR in name and len(name.split(TAG_SEPARATOR)) > MAX_TAG_DEPTH:
+            name = TAG_SEPARATOR.join(name.split(TAG_SEPARATOR)[:MAX_TAG_DEPTH])
         if name and name not in cleaned:
             cleaned.append(name)
     conn.execute("DELETE FROM document_tags WHERE document_id = ?", (document_id,))

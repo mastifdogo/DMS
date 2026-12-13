@@ -21,7 +21,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 import json
 
-from .. import __version__, ask, auth, backup, claude_key, claude_steps, db, index, ingest, jobs, markup, review, share, spend, storage, tls, updates
+from .. import __version__, ask, auth, backup, claude_key, claude_steps, db, index, ingest, jobs, markup, review, share, smb, spend, storage, tls, updates
 from . import api, files, uploads
 from ..config import get_settings
 
@@ -253,7 +253,7 @@ def create_app() -> FastAPI:
         return render(
             request, "search.html", **context,
             total=conn.execute("SELECT COUNT(*) FROM documents").fetchone()[0],
-            all_tags=[r[0] for r in conn.execute("SELECT name FROM tags ORDER BY name")],
+            all_tags=ingest.tag_tree([r[0] for r in conn.execute("SELECT name FROM tags")]),
             all_types=[r[0] for r in conn.execute(
                 "SELECT DISTINCT doc_type FROM documents WHERE doc_type != '' ORDER BY 1")],
             all_correspondents=[r[0] for r in conn.execute(
@@ -411,7 +411,12 @@ def create_app() -> FastAPI:
                           tokens=auth.list_api_tokens(conn), key=claude_key.view(settings),
                           backup_form=extra.pop("backup_form", None) or backup.load(conn),
                           backup_last=backup.last(conn),
-                          share_form=extra.pop("share_form", None) or share.load(conn), **extra)
+                          share_form=extra.pop("share_form", None) or share.load(conn),
+                          smb_form=extra.pop("smb_form", None) or smb.load(conn),
+                          smb_state={"available": smb.requests_available(settings), "pending": smb.pending(settings),
+                                     "result": smb.last_result(settings), "view": smb.view_state(conn),
+                                     "host": (request.headers.get("host") or "").split(":")[0] or "dms"},
+                          **extra)
         # The page can carry a token that is shown once: never keep a copy.
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -564,6 +569,27 @@ def create_app() -> FastAPI:
             return settings_view(request, conn, status_code=400, share_form=cfg, share_errors=errors)
         ok, message = share.test(cfg)
         return settings_view(request, conn, share_form=cfg, share_test={"ok": ok, "message": message})
+
+    @app.post("/settings/smb")
+    def smb_save(request: Request, enabled: str = Form(""), username: str = Form("dms"), password: str = Form(""),
+                 password2: str = Form(""), import_enabled: str = Form(""), include_local_only: str = Form(""),
+                 conn=Depends(get_conn)):
+        settings = get_settings()
+        cfg, password, errors = smb.from_form(enabled, username, password, import_enabled, include_local_only)
+        if password != password2 and "password" not in errors:
+            errors["password"] = "and its repetition differ"
+        result = smb.last_result(settings)
+        if cfg["enabled"] and not password and not (result and result["password_set"]) and "password" not in errors:
+            errors["password"] = "is needed the first time the share is switched on"
+        if not smb.requests_available(settings):
+            errors["enabled"] = "cannot be changed on this page: this install has no dms-smb unit (run deploy/install.sh)"
+        if errors:
+            return settings_view(request, conn, status_code=400, smb_form=cfg, smb_errors=errors)
+        smb.save(conn, cfg)
+        smb.ask(cfg, password, settings)
+        message = ("The Samba share is being switched on. Reload this page in a few seconds; the folders are filled "
+                   "within a minute." if cfg["enabled"] else "The Samba share is being switched off.")
+        return settings_done(request, message, "smb")
 
     @app.get("/settings/root-certificate")
     def root_certificate(request: Request):

@@ -12,7 +12,7 @@ import sqlite3
 import threading
 import time
 
-from . import batch, claude, claude_steps, db, ingest, jobs, pipeline, share, sidecar, storage
+from . import batch, claude, claude_steps, db, ingest, jobs, pipeline, share, sidecar, smb, storage
 from .config import Settings, get_settings
 from .extract import ExtractError
 
@@ -71,6 +71,12 @@ def run_once(conn: sqlite3.Connection, settings: Settings | None = None, scan: b
     summary = {"nas_ok": status.ok, "nas_reason": status.reason, "ingested": 0, "jobs": 0}
     db.kv_set(conn, "worker_heartbeat", str(time.time()))
     db.kv_set(conn, "worker_nas", "ok" if status.ok else status.reason)
+    try:
+        # The Samba share's folders: links on the container's own disk, so
+        # they are kept up to date whether or not the NAS answers.
+        smb.refresh(conn, settings)
+    except Exception:
+        log.exception("updating the Samba share's folders failed")
     if not status.ok:
         return summary
     try:

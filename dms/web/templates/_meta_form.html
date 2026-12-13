@@ -5,7 +5,7 @@
     <label>Type <input name="doc_type" value="{{ doc.doc_type }}" placeholder="invoice, letter…"></label>
   </div>
   <label>Correspondent <input name="correspondent" value="{{ doc.correspondent }}"></label>
-  <label>Tags (comma separated) <input name="tags" value="{{ tags|join(', ') }}"></label>
+  <label>Tags (comma separated; a subtag as <code>tag/subtag</code>) <input name="tags" value="{{ tags|join(', ') }}" placeholder="finance/taxes, house"></label>
   <label>Summary <textarea name="summary" rows="3">{{ doc.summary }}</textarea></label>
   <div class="toolbar">
     <button class="primary">Save</button>

@@ -253,6 +253,48 @@
   </form>
   <p class="small muted">What DMS found there last is on <a href="/status#share">Status</a>.</p>
 </div>
+{% set sm = smb_form %}
+{% set smerr = smb_errors or {} %}
+{% set smst = smb_state %}
+<div class="card" id="smb">
+  <h2>Samba share</h2>
+  <p class="small muted">Lets desktops on your network browse every document as files, in a folder for each tag and a
+    subfolder for each subtag (<code>finance/taxes</code> is Finance › Taxes). Documents are named by date, correspondent
+    and title. The documents can't be changed from a desktop. The Import folder takes in whatever is dropped into it,
+    the same way as an upload.</p>
+  {% if smst.pending %}<div class="notice plain" role="status">The change is being applied. Reload this page in a few seconds.</div>
+  {% elif smst.result and not smst.result.ok %}<div class="notice error" role="alert">Last change: {{ smst.result.message }}</div>{% endif %}
+  {% if sm.enabled and smst.result and smst.result.running %}
+  <p><span class="badge ok">On</span> Sign in as <strong>{{ sm.username }}</strong> with the share's password.</p>
+  <dl>
+    <dt>Windows</dt><dd><code>\\{{ smst.host }}\Documents</code>{% if sm.import_enabled %} and <code>\\{{ smst.host }}\Import</code>{% endif %}</dd>
+    <dt>Mac</dt><dd><code>smb://{{ smst.host }}/Documents</code>{% if sm.import_enabled %} and <code>smb://{{ smst.host }}/Import</code>{% endif %}</dd>
+    <dt>Linux</dt><dd><code>smb://{{ smst.host }}/Documents</code></dd>
+  </dl>
+  {% if smst.view %}<p class="small muted">{{ smst.view.documents }} document{{ "" if smst.view.documents == 1 else "s" }} in the share{% if smst.view.links != smst.view.documents %}, in {{ smst.view.links }} places across the tags{% endif %}.</p>{% endif %}
+  {% elif sm.enabled and not smst.pending %}<p><span class="badge warn">Not running</span> Save again, or see <code>journalctl -u dms-smb -u smbd</code> on the console.</p>
+  {% else %}<p><span class="badge">Off</span></p>{% endif %}
+  {% if smerr %}<div class="notice error" role="alert">Nothing was saved: check the fields marked below.</div>{% endif %}
+  <form class="stack" method="post" action="/settings/smb" autocomplete="off">
+    <label class="inline"><input type="checkbox" name="enabled" value="on" {% if sm.enabled %}checked{% endif %}> Share the documents over Samba (SMB)</label>
+    <label>Login name <input name="username" value="{{ sm.username }}" maxlength="32" autocapitalize="none" spellcheck="false" {% if smerr.username %}aria-invalid="true"{% endif %}></label>
+    <div class="row">
+      <label>{{ "New password" if smst.result and smst.result.password_set else "Password" }} <input name="password" type="password" autocomplete="new-password" minlength="8" maxlength="128"
+        placeholder="{{ 'leave empty to keep it' if smst.result and smst.result.password_set else '8 characters or more' }}" {% if smerr.password %}aria-invalid="true"{% endif %}></label>
+      <label>Repeat it <input name="password2" type="password" autocomplete="new-password" maxlength="128" {% if smerr.password %}aria-invalid="true"{% endif %}></label>
+    </div>
+    <label class="inline"><input type="checkbox" name="import_enabled" value="on" {% if sm.import_enabled %}checked{% endif %}> An Import folder desktops can drop documents into</label>
+    <label class="inline"><input type="checkbox" name="include_local_only" value="on" {% if sm.include_local_only %}checked{% endif %}> Include documents tagged <code>local_only</code></label>
+    {% set smlabels = {"enabled": "The share", "username": "Login name", "password": "Password"} %}
+    {% for field, problem in smerr.items() %}<p class="small" role="alert"><strong>{{ smlabels[field] }}</strong> {{ problem }}.</p>{% endfor %}
+    <p class="small muted">This login is for the share only, not for this page. A document with several tags appears in
+      each tag's folder, and one with no tags is in Untagged. A change of tags shows within a minute. Put files in a folder named
+      <code>local_only</code> inside Import to keep them away from Claude.</p>
+    <div class="toolbar">
+      <button class="primary" type="submit" title="Save; with the box ticked, the share is switched on">Save</button>
+    </div>
+  </form>
+</div>
 <div class="card">
   <h2>Everything else</h2>
   <p class="small muted">The monthly spend cap, the models and OCR languages are set on the container's console, in
