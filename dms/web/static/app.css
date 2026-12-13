@@ -692,3 +692,9 @@ svg.icon {
 		color: #000;
 	}
 }
+
+/* Send to a connected server (document page) */
+.suggestion { border-bottom: 1px solid var(--border, #ddd); padding: .5rem 0; }
+.suggestion p { margin: 0 0 .4rem; }
+.deliveries { list-style: none; padding: 0; margin: .75rem 0 0; }
+.deliveries li { padding: .35rem 0; }

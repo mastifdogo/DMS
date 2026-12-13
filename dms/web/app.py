@@ -21,7 +21,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 import json
 
-from .. import __version__, ask, auth, backup, claude_key, claude_steps, db, index, ingest, jobs, markup, review, share, spend, storage, tls, updates
+from .. import __version__, ask, auth, backup, claude_key, claude_steps, db, index, ingest, jobs, markup, review, servers, share, spend, storage, tls, updates
 from . import api, files, uploads
 from ..config import get_settings
 
@@ -112,6 +112,7 @@ def check_api_request(request: Request) -> Response | None:
     if row["read_only"] and request.method not in ("GET", "HEAD", "OPTIONS"):
         return JSONResponse({"detail": "This token is read-only."}, status_code=403)
     request.state.user = f"api:{row['name']}"
+    request.state.api_token = {"id": row["id"], "name": row["name"]}
     return None
 
 
@@ -291,7 +292,21 @@ def create_app() -> FastAPI:
                       has_corrected=any(page["corrected_text"] for page in pages), saved=False,
                       entities=json.loads(doc["entities"] or "[]"),
                       suggested_links=json.loads(doc["suggested_links"] or "[]"),
-                      review_reasons=[r for r in (doc["review_reason"] or "").split("\n") if r])
+                      review_reasons=[r for r in (doc["review_reason"] or "").split("\n") if r],
+                      servers=servers.servers(conn), server_suggestions=servers.suggestions(conn, doc),
+                      deliveries=[dict(row, notes=json.loads(row["notes"] or "[]"))
+                                  for row in servers.for_document(conn, document_id)])
+
+    @app.post("/documents/{document_id}/send")
+    def document_send(request: Request, document_id: int, server: str = Form(""), conn=Depends(get_conn)):
+        """Send the document to a connected server, which collects it with the details it asked for."""
+        get_document(conn, document_id)
+        try:
+            servers.send(conn, document_id, server, request.state.user)
+        except servers.SendError as exc:
+            raise HTTPException(exc.status, str(exc))
+        request.session["flash"] = f"Sending to {server}: it collects the document once its details are filled in."
+        return redirect(request, f"/documents/{document_id}#send")
 
     @app.get("/documents/{document_id}/status")
     def document_status(request: Request, document_id: int, conn=Depends(get_conn)):
@@ -409,6 +424,7 @@ def create_app() -> FastAPI:
         response = render(request, "settings.html", status_code=status_code,
                           tls=tls.info(settings) if settings.behind_caddy else None, names=names,
                           tokens=auth.list_api_tokens(conn), key=claude_key.view(settings),
+                          manifests={entry["server"]: entry["manifest"] for entry in servers.servers(conn)},
                           backup_form=extra.pop("backup_form", None) or backup.load(conn),
                           backup_last=backup.last(conn),
                           share_form=extra.pop("share_form", None) or share.load(conn), **extra)

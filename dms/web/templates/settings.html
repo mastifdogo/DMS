@@ -111,11 +111,11 @@
       <tbody>
         {% for token in tokens %}
         <tr>
-          <td>{{ token.name }}</td>
+          <td>{{ token.name }}{% if manifests[token.name] %}<br><span class="small muted" title="{{ manifests[token.name].description }}">Server: {{ manifests[token.name].name }}, {{ manifests[token.name].fields|length }} detail{{ "" if manifests[token.name].fields|length == 1 else "s" }} per document</span>{% endif %}</td>
           <td>{{ "read-only" if token.read_only else "full" }}</td>
           <td class="wide-only">{{ token.created_at[:10] }}</td>
           <td class="wide-only">{{ token.last_used_at[:16]|replace("T", " ") if token.last_used_at else "never" }}</td>
-          <td><form method="post" action="/settings/tokens/revoke" onsubmit="return confirm('Revoke this token? The program using it is refused from now on.')">
+          <td><form method="post" action="/settings/tokens/revoke" onsubmit="return confirm('Revoke this token? The program using it is refused from now on, and documents waiting for it are dropped.')">
             <input type="hidden" name="name" value="{{ token.name }}"><button class="danger" type="submit" title="Refuse this token from now on">Revoke</button>
           </form></td>
         </tr>

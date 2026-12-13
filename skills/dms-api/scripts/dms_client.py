@@ -223,6 +223,43 @@ class DMS:
                 raise DMSError(0, f"document {document_id} is still {doc['status']} after {timeout:.0f}s")
             time.sleep(every)
 
+    # ---- connected servers ---------------------------------------------------------
+    # A server publishes what it does and which details it wants; DMS suggests
+    # documents for it, and sends them with those details filled in.
+
+    def publish_capabilities(self, manifest: dict) -> dict:
+        """Publish (replace) this program's manifest: name, description, accepts, fields."""
+        return self._json("PUT", "/capabilities", body=manifest)
+
+    def withdraw_capabilities(self) -> None:
+        with self._request("DELETE", "/capabilities"):
+            pass
+
+    def servers(self) -> list[dict]:
+        return self._json("GET", "/servers")["servers"]
+
+    def suggested_servers(self, document_id: int) -> list[dict]:
+        return self._json("GET", f"/documents/{document_id}/suggested-servers")["suggestions"]
+
+    def send(self, document_id: int, server: str) -> dict:
+        """Queue a document for a server. Fields Claude reads cost the owner money:
+        send when a person asks, not for every suggestion."""
+        return self._json("POST", f"/documents/{document_id}/send", body={"server": server})
+
+    def deliveries(self, status: str = "ready"):
+        """Documents sent to this program, oldest first, every page of them."""
+        after = 0
+        while True:
+            page = self._json("GET", "/deliveries", params={"status": status, "after": after, "limit": 100})
+            yield from page["deliveries"]
+            if not page["has_more"] or not page["deliveries"]:
+                return
+            after = page["deliveries"][-1]["id"]
+
+    def collected(self, delivery_id: int, note: str = "") -> dict:
+        """Say a delivery has been taken in; the note is shown on the document's page in DMS."""
+        return self._json("POST", f"/deliveries/{delivery_id}/collected", body={"note": note})
+
     # ---- Claude (slow, and costs the owner money: call when a person asks) -------
 
     def ask(self, question: str) -> dict:
