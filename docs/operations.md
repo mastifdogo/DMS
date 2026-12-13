@@ -188,7 +188,8 @@ share only, not for the web page), then **Save**. Within a few seconds smbd
 is running, and the card shows the addresses:
 
 - Windows: `\\<container address>\Documents` (File Explorer's address bar, or
-  **Map network drive**). The container also shows up under **Network**.
+  **Map network drive**). Type the address: Debian 13 has no package that
+  makes the container show up under **Network** by itself.
 - Mac: Finder → **Go → Connect to Server** → `smb://<container address>/Documents`.
 - Linux: `smb://<container address>/Documents` in the file manager.
 
@@ -220,7 +221,7 @@ How it is set up: the app cannot change Samba itself. Saving writes a
 request that `dms-smb.service` (root, started by `dms-smb.path`) checks
 again and applies: it writes `/etc/samba/smb.conf` (any earlier one is kept
 as `smb.conf.before-dms`) and the login name map, hands the password to
-Samba, which keeps only its hash, and starts or stops `smbd` and `wsdd`.
+Samba, which keeps only its hash, and starts or stops `smbd` (and `wsdd`, if you installed it yourself).
 DMS never stores the password. NetBIOS (`nmbd`) stays off, and only SMB 2 and
 newer is spoken. If something is wrong: `journalctl -u dms-smb -u smbd`, and
 `testparm -s`. To change the password from the console:

@@ -487,11 +487,12 @@ def write_config(cfg: dict, settings: Settings) -> None:
             raise SmbError("Samba refused the configuration: " + (check.stderr or check.stdout).strip()[-300:])
 
 
-WSDD_UNITS = ("wsdd-server.service", "wsdd.service")   # Debian 13 names it wsdd-server
+WSDD_UNITS = ("wsdd-server.service", "wsdd.service")
 
 
 def _wsdd_units() -> list[str]:
-    """Web Service Discovery, so Windows lists DMS under Network, if installed."""
+    """Web Service Discovery, so Windows lists DMS under Network: used only if
+    installed by hand (Debian 13 has no package for it, so the template has none)."""
     return [unit for unit in WSDD_UNITS
             if any(Path(base, unit).exists() for base in ("/usr/lib/systemd/system", "/lib/systemd/system"))][:1]
 
