@@ -33,7 +33,8 @@ BIN=/usr/local/bin/$APP
 SERVICES="$APP-web.service $APP-worker.service"
 HEALTH_URL=http://127.0.0.1:8080/healthz # the app itself, behind Caddy; 200 when it works
 ARCH=$(dpkg --print-architecture 2>/dev/null || echo amd64)
-# The database is copied to /data/backups before anything is installed. If
+# The database is backed up (dms-backup: to /data/backups or the NFS export
+# chosen on Settings) before anything is installed. If
 # that fails (the NAS is away), nothing is installed.
 BACKUP_UNIT="$APP-backup.service"
 # Where github.com is. Only the updater's own test changes this.
@@ -118,7 +119,7 @@ for f in deploy/install.sh deploy/packages.txt dms/cli.py requirements.lock; do 
 # --- 3. Back up, keep a copy, install, restart ----------------------------------
 if [ -n "$BACKUP_UNIT" ] && [ "$fresh" = no ]; then
 	status running "Backing up before installing $LATEST…"
-	systemctl start "$BACKUP_UNIT" || fail "the database backup to /data/backups failed (is the NAS folder mounted and writable? dms doctor), so nothing was installed"
+	systemctl start "$BACKUP_UNIT" || fail "the database backup failed (is the place on Settings → Backups reachable and writable? journalctl -u dms-backup), so nothing was installed"
 fi
 rm -rf "$CACHE_DIR/previous-lib" "$CACHE_DIR/previous-bin"
 cp -a "$LIB" "$CACHE_DIR/previous-lib"

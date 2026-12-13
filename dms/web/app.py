@@ -12,7 +12,8 @@ from urllib.parse import urlsplit
 
 from fastapi.concurrency import run_in_threadpool
 from fastapi import Depends, FastAPI, Form, HTTPException, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, RedirectResponse, Response
+from starlette.background import BackgroundTask
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from starlette.middleware.sessions import SessionMiddleware
@@ -20,7 +21,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 import json
 
-from .. import __version__, ask, auth, claude_key, claude_steps, db, index, ingest, jobs, markup, review, spend, storage, tls, updates
+from .. import __version__, ask, auth, backup, claude_key, claude_steps, db, index, ingest, jobs, markup, review, spend, storage, tls, updates
 from . import api, files, uploads
 from ..config import get_settings
 
@@ -402,7 +403,9 @@ def create_app() -> FastAPI:
                      "result": tls.last_result(settings), "host": (request.headers.get("host") or "").split(":")[0].lower()}
         response = render(request, "settings.html", status_code=status_code,
                           tls=tls.info(settings) if settings.behind_caddy else None, names=names,
-                          tokens=auth.list_api_tokens(conn), key=claude_key.view(settings), **extra)
+                          tokens=auth.list_api_tokens(conn), key=claude_key.view(settings),
+                          backup_form=extra.pop("backup_form", None) or backup.load(conn),
+                          backups_dir=settings.backups_dir, **extra)
         # The page can carry a token that is shown once: never keep a copy.
         response.headers["Cache-Control"] = "no-store"
         return response
@@ -472,6 +475,70 @@ def create_app() -> FastAPI:
         except tls.TlsError as exc:
             return settings_view(request, conn, status_code=400, names_error=str(exc)[:1].upper() + str(exc)[1:] + ".")
         return settings_done(request, f"Asked to {action} {name}. It is applied within a few seconds: reload this page.", "names")
+
+    # Backups: the NAS folder at /data/backups, or an NFS export DMS writes to
+    # itself. NFS has no password, so this is Settings-only (the one admin
+    # login; API tokens never reach these routes).
+    @app.post("/settings/backups")
+    def backups_save(request: Request, mode: str = Form("folder"), server: str = Form(""), export: str = Form(""),
+                     directory: str = Form(""), uid: str = Form("990"), gid: str = Form("990"),
+                     keep_days: str = Form("30"), conn=Depends(get_conn)):
+        cfg, errors = backup.from_form(mode, server, export, directory, uid, gid, keep_days)
+        if errors:
+            return settings_view(request, conn, status_code=400, backup_form=cfg, backup_errors=errors)
+        backup.save(conn, cfg)
+        return settings_done(request, "Backups now go to " + backup.where(cfg, get_settings()) + ". The next one is tonight;"
+                             " Back up now makes one at once.", "backups")
+
+    @app.post("/settings/backups/test")
+    def backups_test(request: Request, mode: str = Form("folder"), server: str = Form(""), export: str = Form(""),
+                     directory: str = Form(""), uid: str = Form("990"), gid: str = Form("990"),
+                     keep_days: str = Form("30"), conn=Depends(get_conn)):
+        settings = get_settings()
+        cfg, errors = backup.from_form(mode, server, export, directory, uid, gid, keep_days)
+        if errors:
+            return settings_view(request, conn, status_code=400, backup_form=cfg, backup_errors=errors)
+        if cfg["mode"] == "nfs":
+            ok, message, _ = backup.nfs.test_target(backup.target(cfg), app="DMS")
+        else:
+            status = storage.check_data(settings)
+            ok = status.ok
+            message = (f"{settings.backups_dir} is on the NAS and writable." if ok
+                       else f"Can't write to {settings.backups_dir}: {status.reason}")
+        return settings_view(request, conn, backup_form=cfg, backup_test={"ok": ok, "message": message})
+
+    @app.post("/settings/backups/now")
+    def backups_now(request: Request, conn=Depends(get_conn)):
+        try:
+            message = backup.run(get_settings())
+        except backup.BackupError as exc:
+            message = str(exc)
+            return settings_view(request, conn, status_code=502,
+                                 backup_test={"ok": False, "message": "The backup failed: " + message[:1].upper() + message[1:] + "."})
+        return settings_done(request, message, "backups")
+
+    @app.get("/settings/backups/list")
+    def backups_list(request: Request, conn=Depends(get_conn)):
+        cfg = backup.load(conn)
+        if cfg["mode"] != "nfs":
+            return redirect(request, "/settings#backups")
+        try:
+            found = backup.list_nfs(cfg)
+        except backup.BackupError as exc:
+            return settings_view(request, conn, backup_test={"ok": False, "message": str(exc)})
+        return settings_view(request, conn, nfs_backups=found)
+
+    @app.get("/settings/backups/fetch/{name}")
+    def backups_fetch(name: str, conn=Depends(get_conn)):
+        settings = get_settings()
+        try:
+            path = backup.fetch_nfs(backup.load(conn), name, settings)
+        except backup.BackupError as exc:
+            raise HTTPException(404, str(exc)) from exc
+        folder = path.parent
+        return FileResponse(path, media_type="application/vnd.sqlite3", filename=f"{name}.db",
+                            headers={"Cache-Control": "no-store"},
+                            background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True))
 
     @app.get("/settings/root-certificate")
     def root_certificate(request: Request):

@@ -28,7 +28,8 @@ DMS installs new releases from GitHub itself (since 0.2.1; a container older tha
 
 What an update does, in order: finds the newest published release of
 `mastifdogo/DMS` (pre-releases are skipped); downloads it and checks it
-against the release's `SHA256SUMS`; backs up the database to `/data/backups`;
+against the release's `SHA256SUMS`; backs up the database (to the place
+chosen on Settings → Backups);
 keeps a copy of the installed version; runs the release's installer; restarts
 DMS; and checks that it answers. If the installer fails or DMS does
 not answer within a minute, the copy is put back and the Updates page says so.
@@ -37,8 +38,8 @@ Things to know:
 
 - The container must reach `github.com` (and `pypi.org` or Debian's servers
   when a release changes its Python or Debian packages).
-- **No backup, no update.** If the NAS folder is not mounted or not writable
-  the update stops before changing anything. `dms doctor` says what is
+- **No backup, no update.** If the backup place (Settings → Backups) cannot
+  be written, the update stops before changing anything. `dms doctor` says what is
   wrong. The one exception is the update a new container asks for at first
   boot, when the database is minutes old and there is nothing to back up.
 - Going back restores the program, not the database. A release that changes
@@ -110,8 +111,23 @@ included, must change its address to `https://<name>` and be given the root
 
 ## Backups
 
-- **Database:** `dms-backup.timer` writes a consistent copy to
-  `/data/backups` every night and keeps 14. By hand: `dms backup`.
+- **Database:** `dms-backup.timer` writes a consistent copy every night to
+  the place chosen on **Settings → Backups**, and so does every update
+  before it installs anything. By hand: **Back up now** on that page, or
+  `systemctl start dms-backup`.
+  - **NAS folder at /data** (the default): `/data/backups/dms-<date>.db`, the
+    newest 14 kept.
+  - **NFS export:** DMS writes to the export itself over NFSv4.2 (TCP port
+    2049); nothing is mounted, so no host bind mount or `chown` is needed for
+    it. Each backup is a folder, `dms-YYYY-MM-DD_HH-MM-SS+ZZZZ/dms.db`,
+    removed after the days you choose. Fill in the server, export path,
+    folder, user and group ids, press **Test**, then **Save**. On the NAS:
+    NFSv4 on, the export limited to this container's address, a Mapall
+    user that owns only that dataset, **Allow non-root mount** off (DMS
+    connects from a reserved port), and periodic snapshots of the dataset.
+    NFS has no password, so only the admin can change this.
+    **Show backups** lists the newest; **Download** gives you one's database.
+    On the console: `dms backup --list` and `dms backup --fetch <name>`.
 - **Documents:** originals and searchable PDFs are on the NAS already; back
   up the NAS.
 - **Each document's details and text:** a sidecar file next to its original,
@@ -137,8 +153,21 @@ included, must change its address to `https://<name>` and be given the root
 systemctl stop dms-web dms-worker
 ```
 
+   From the NAS folder at `/data`:
+
 ```bash
 install -o dms -g dms -m 0640 "$(ls -t /data/backups/dms-*.db | head -n1)" /var/lib/dms/dms.db
+```
+
+   From an NFS export: first enter it on the new container's
+   **Settings → Backups** and press **Save**, then:
+
+```bash
+dms backup --list
+```
+
+```bash
+install -o dms -g dms -m 0640 "$(dms backup --fetch <name from the list>)" /var/lib/dms/dms.db
 ```
 
 ```bash

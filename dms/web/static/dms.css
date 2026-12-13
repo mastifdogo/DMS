@@ -109,3 +109,10 @@ table.actions td { vertical-align: middle; }
 @media (max-width: 560px) {
   table.actions .wide-only { display: none; }
 }
+
+/* Settings → Backups: the fields that belong to the chosen place only. */
+.segmented label:has(input:checked) { background: var(--accent); color: var(--accent-text); }
+.backups:has(input[name="mode"][value="folder"]:checked) .nfs-only,
+.backups:has(input[name="mode"][value="nfs"]:checked) .folder-only { display: none; }
+.backups form + form { margin-top: 0.8rem; }
+.backups .segmented { justify-self: start; }

@@ -136,6 +136,84 @@
   <p class="small muted">One token per program, so one can be revoked without touching the others. A program sends it as
     <code>Authorization: Bearer &lt;token&gt;</code> (<code>DMS_TOKEN</code> for the bundled client).</p>
 </div>
+{% set b = backup_form %}
+{% set err = backup_errors or {} %}
+<div class="card backups" id="backups">
+  <h2>Backups</h2>
+  <p class="small muted">Every night DMS copies its database (logins, tags, text, summaries, tokens) to the place chosen here.
+    The originals are not in it: they are already on the NAS, under <code>/data</code>.</p>
+  {% if backup_test %}<div class="notice {{ 'ok' if backup_test.ok else 'error' }}" role="{{ 'status' if backup_test.ok else 'alert' }}">{{ backup_test.message }}</div>{% endif %}
+  {% if err %}<div class="notice error" role="alert">Nothing was saved: check the fields marked below.</div>{% endif %}
+  <form class="stack" method="post" action="/settings/backups" autocomplete="off">
+    <div class="segmented" role="radiogroup" aria-label="Where backups go">
+      <label><input type="radio" name="mode" value="folder" {% if b.mode != "nfs" %}checked{% endif %}> NAS folder at /data</label>
+      <label><input type="radio" name="mode" value="nfs" {% if b.mode == "nfs" %}checked{% endif %}> NFS export</label>
+    </div>
+    <p class="small muted folder-only">To <code>{{ backups_dir }}</code>, on the share the Proxmox host bind-mounts at <code>/data</code>.
+      The newest 14 are kept.</p>
+    <div class="nfs-only stack">
+      <div class="row">
+        <label>Server <input name="server" value="{{ b.server }}" placeholder="nas.local or 192.168.1.20" {% if err.server %}aria-invalid="true"{% endif %}></label>
+        <label>Export path <input name="export" value="{{ b.export }}" placeholder="/mnt/tank/backups" {% if err.export %}aria-invalid="true"{% endif %}></label>
+      </div>
+      <label>Folder in the export <input name="directory" value="{{ b.directory }}" placeholder="dms" {% if err.directory %}aria-invalid="true"{% endif %}></label>
+      <div class="row">
+        <label>User id <input name="uid" type="number" min="0" value="{{ b.uid }}" {% if err.uid %}aria-invalid="true"{% endif %}></label>
+        <label>Group id <input name="gid" type="number" min="0" value="{{ b.gid }}" {% if err.gid %}aria-invalid="true"{% endif %}></label>
+      </div>
+      <label>Keep backups for (days) <input name="keep_days" type="number" min="1" max="3650" value="{{ b.keep_days }}" {% if err.keep_days %}aria-invalid="true"{% endif %}></label>
+      {% for field, problem in err.items() %}<p class="small" role="alert"><strong>{{ {"server": "Server", "export": "Export path", "directory": "Folder", "uid": "User id", "gid": "Group id", "keep_days": "Keep days"}[field] }}</strong> {{ problem }}.</p>{% endfor %}
+      <p class="small muted">DMS connects over NFSv4.2 itself (TCP port 2049): nothing is mounted, so it works in an unprivileged
+        container. NFS has no password: the files are written as the user and group ids above.</p>
+      <details>
+        <summary class="small">Setting up the export (TrueNAS and others)</summary>
+        <ol class="small">
+          <li>Turn on NFSv4 for the NFS service (TrueNAS: <strong>System → Services → NFS</strong>, enable NFSv4). DMS needs NFS 4.2.</li>
+          <li>Limit the export to this container's IP address (TrueNAS: <strong>Hosts</strong> or <strong>Networks</strong>).</li>
+          <li>Set <strong>Mapall User/Group</strong> to a NAS user of its own that owns only this dataset, so the files belong to it
+            whatever ids are sent; or put that user's ids above.</li>
+          <li>Leave <strong>Allow non-root mount</strong> off: DMS connects from a reserved port, as the NAS expects. (If
+            <strong>Test</strong> says it used an ordinary port, its systemd units are out of date.)</li>
+          <li>Add a periodic ZFS snapshot task on the dataset, so a backup deleted over NFS can still be got back.</li>
+          <li>Press <strong>Test</strong> below.</li>
+        </ol>
+      </details>
+    </div>
+    <div class="toolbar">
+      <button class="primary" type="submit" title="Use this place for the nightly backup and before every update">Save</button>
+      <button type="submit" formaction="/settings/backups/test" title="Check that DMS can write there, without saving">Test</button>
+    </div>
+  </form>
+  <form method="post" action="/settings/backups/now">
+    <button type="submit" title="Copy the database to the saved place now">Back up now</button>
+  </form>
+  {% if b.mode == "nfs" and not err %}
+  <div class="nfs-only">
+  <h3>Backups on the export</h3>
+  {% if nfs_backups is defined %}
+  <div class="table-wrap">
+    <table class="actions">
+      <thead><tr><th>Backup</th><th class="num">Size</th><th></th></tr></thead>
+      <tbody>
+        {% for item in nfs_backups %}
+        <tr>
+          <td class="mono">{{ item.name }}</td>
+          <td class="num">{{ "%.1f"|format(item.size_bytes / 1048576) }} MB</td>
+          <td><a class="button" href="/settings/backups/fetch/{{ item.name }}" title="Download this backup's database, to restore it">Download</a></td>
+        </tr>
+        {% else %}
+        <tr><td colspan="3" class="empty">No backups there yet.</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  <p class="small muted">To restore one, see <em>Restoring into a new container</em> in the operations guide (<code>docs/operations.md</code>).</p>
+  {% else %}
+  <a class="button" href="/settings/backups/list#backups" title="Connect to the export and list the newest backups">Show backups</a>
+  {% endif %}
+  </div>
+  {% endif %}
+</div>
 <div class="card">
   <h2>Everything else</h2>
   <p class="small muted">The monthly spend cap, the models and OCR languages are set on the container's console, in

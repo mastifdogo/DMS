@@ -118,42 +118,36 @@ def cmd_api_token(args) -> int:
 
 
 def cmd_backup(args) -> int:
-    """SQLite online backup to /data/backups (safe while the app is running)."""
-    settings = get_settings()
-    status = storage.check_data(settings)
-    if not status.ok:
-        print(f"backup skipped, NAS unavailable: {status.reason}", file=sys.stderr)
-        return 1
-    from datetime import datetime
+    """Online backup of the database to the place chosen on Settings → Backups
+    (the NAS folder at /data/backups, or an NFS export). Safe while the app runs."""
+    from . import backup
 
-    settings.backups_dir.mkdir(exist_ok=True)
-    settings.work_dir.mkdir(parents=True, exist_ok=True)
-    name = f"dms-{datetime.now():%Y%m%d-%H%M%S}.db"
-    local = settings.work_dir / name
-    source = db.connect(settings.db_path)
-    target = sqlite3.connect(local)
+    settings = get_settings()
     try:
-        source.backup(target)
-        check = target.execute("PRAGMA quick_check").fetchone()[0]
-    finally:
-        target.close()
-        source.close()
-    if check != "ok":
-        local.unlink(missing_ok=True)
-        print(f"backup failed its integrity check: {check}", file=sys.stderr)
+        if args.list or args.fetch:
+            conn = db.connect(settings.db_path)
+            try:
+                cfg = backup.load(conn)
+            finally:
+                conn.close()
+            if cfg["mode"] != "nfs":
+                print(f"backups go to {settings.backups_dir}: ls -t {settings.backups_dir}", file=sys.stderr)
+                return 1
+            if args.fetch:
+                # The copy is the service user's, so it can be put in place with install -o dms.
+                print(backup.fetch_nfs(cfg, args.fetch, settings))
+            else:
+                for item in backup.list_nfs(cfg):
+                    print(f"{item['name']}  {item['size_bytes'] / 1048576:.1f} MB")
+            return 0
+        print(backup.run(settings, keep=args.keep))
+    except backup.BackupError as exc:
+        print(f"backup failed: {exc}", file=sys.stderr)
         return 1
-    try:
-        storage.copy_into_data(local, settings.backups_dir / name)
-    finally:
-        local.unlink(missing_ok=True)
-    backups = sorted(settings.backups_dir.glob("dms-*.db"))
-    for old in backups[: -args.keep]:
-        old.unlink()
-    print(f"backup written: {settings.backups_dir / name} (keeping the newest {args.keep})")
     return 0
 
 
-def _drop_to_service_user() -> str:
+def _drop_to_service_user(keep_bind_capability: bool = False) -> str:
     """`dms doctor` is usually run as root; the answers that matter are the
     service user's, so become that user when it exists."""
     if os.geteuid() != 0:
@@ -166,8 +160,49 @@ def _drop_to_service_user() -> str:
         return ""
     os.setgroups([])
     os.setgid(user.pw_gid)
+    keep = keep_bind_capability and _keep_capabilities(True)
     os.setuid(user.pw_uid)
+    if keep:
+        _raise_bind_capability()
     return f"(checked as user {SERVICE_USER}, uid {user.pw_uid})"
+
+
+_CAP_NET_BIND_SERVICE = 10
+
+
+def _keep_capabilities(on: bool) -> bool:
+    """prctl(PR_SET_KEEPCAPS): keep the permitted capabilities across setuid."""
+    try:
+        import ctypes
+
+        libc = ctypes.CDLL(None, use_errno=True)
+        return libc.prctl(8, 1 if on else 0, 0, 0, 0) == 0
+    except (OSError, AttributeError):
+        return False
+
+
+def _raise_bind_capability() -> None:
+    """After setuid, keep only CAP_NET_BIND_SERVICE, as dms-backup.service has:
+    an NFS export expects a client on a reserved port. Best effort: without it the
+    NFS client falls back to an ordinary port and says so."""
+    try:
+        import ctypes
+
+        class Header(ctypes.Structure):
+            _fields_ = [("version", ctypes.c_uint32), ("pid", ctypes.c_int)]
+
+        class Data(ctypes.Structure):
+            _fields_ = [("effective", ctypes.c_uint32), ("permitted", ctypes.c_uint32),
+                        ("inheritable", ctypes.c_uint32)]
+
+        bit = 1 << _CAP_NET_BIND_SERVICE
+        data = (Data * 2)(Data(bit, bit, 0), Data(0, 0, 0))
+        libc = ctypes.CDLL(None, use_errno=True)
+        libc.capset(ctypes.byref(Header(0x20080522, 0)), data)   # _LINUX_CAPABILITY_VERSION_3
+    except (OSError, AttributeError):
+        pass
+    finally:
+        _keep_capabilities(False)
 
 
 def _owner(path: Path) -> str:
@@ -761,8 +796,10 @@ def main(argv: list[str] | None = None) -> int:
     token.add_argument("--if-missing", action="store_true", help="do nothing when the name already exists")
     token.set_defaults(func=cmd_api_token)
 
-    backup = sub.add_parser("backup", help="online backup of the database to /data/backups")
-    backup.add_argument("--keep", type=int, default=14)
+    backup = sub.add_parser("backup", help="online backup of the database to /data/backups or the NFS export on Settings")
+    backup.add_argument("--keep", type=int, default=14, help="backups kept in /data/backups (an NFS export keeps them for its keep days)")
+    backup.add_argument("--list", action="store_true", help="NFS export: list the newest backups on it")
+    backup.add_argument("--fetch", metavar="NAME", help="NFS export: copy one backup to the container's disk and print its path")
     backup.set_defaults(func=cmd_backup)
 
     sub.add_parser("doctor", help="check the installation").set_defaults(func=cmd_doctor)
@@ -807,7 +844,8 @@ def main(argv: list[str] | None = None) -> int:
     get_settings()  # read the env file (root:dms 0640) before giving up root
     if args.func not in (cmd_doctor, cmd_tls, cmd_upgrade_tls, cmd_motd):
         # Run as the service user, so nothing in /data or the database ends up owned by root.
-        _drop_to_service_user()
+        # A backup keeps the right to connect from a reserved port, for an NFS export.
+        _drop_to_service_user(keep_bind_capability=args.func is cmd_backup)
     return args.func(args)
 
 

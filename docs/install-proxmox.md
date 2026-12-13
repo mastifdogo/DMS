@@ -170,6 +170,17 @@ key saved in Settings is used instead of that one.
 The key is never written to a log. A monthly spend cap
 (`DMS_MONTHLY_SPEND_CAP_USD`, default 10) is in the same file.
 
+## Backups to an NFS export (optional)
+
+The nightly database backup goes to `/data/backups`, on the NAS folder from
+step 6, unless you choose otherwise. To send it to a separate NFS export
+instead (another dataset, another NAS), open **Settings → Backups**, choose
+**NFS export**, fill in the server, export path and folder, press **Test**,
+then **Save**. DMS connects to it itself over NFSv4.2: no mount on the
+Proxmox host and no `chown` are needed for it. On the NAS, allow the
+container's IP address, set a Mapall user, and leave **Allow non-root mount**
+off. [operations.md](operations.md#backups) has the details.
+
 ## 10. A test document
 
 Copy a scan into the `consume` folder on the NAS
