@@ -218,4 +218,5 @@ They use the API at `https://dms.lan/api/v1` with the token in
 | "NAS unavailable" in the web page | **container**: `dms doctor` says whether `/data` is missing, not mounted or not writable, with the host command to fix it. Nothing is stored anywhere else meanwhile. |
 | Browser certificate warning | The root is not installed on that device, or the name is not in the certificate: [https.md](https.md). |
 | Caddy: `bind: permission denied` | [https.md](https.md), last section. |
+| Forgot the `admin` password | **host**: `pct exec <ctid> -- dms create-admin` prints a new one; the next sign-in asks you to choose your own. |
 | First boot did not finish | **host**: `pct exec <ctid> -- journalctl -u dms-firstboot`. It runs again at the next start until it completes. |
