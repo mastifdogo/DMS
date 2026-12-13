@@ -146,39 +146,6 @@ included, must change its address to `https://<name>` and be given the root
 - `/etc/dms/dms.env` holds the Claude API key. Keep a copy of the
   key somewhere safe, not on the share.
 
-## The ingest share
-
-Scanners and phones can save straight into an NFS export that DMS empties:
-**Settings → Ingest share**. It is separate from the backup export (it can
-be on the same NAS; give it a dataset or folder of its own).
-
-- Fill in the server, export path, folder (empty for the whole export), user
-  and group ids, and how often to check (1 to 60 minutes), tick **Take in
-  documents from this share**, press **Test** (it counts the documents
-  waiting and checks DMS may write and delete there), then **Save**.
-- The worker checks it at that interval. Every folder in it is searched, so
-  the dated folders scanners make are found; the folders are left in place.
-  A file is taken once its size and time are the same at two checks in a
-  row, so one still being written waits. It is then taken in exactly as an
-  upload is (same duplicate check, OCR and naming), and deleted from the
-  share only once it is stored under `/data`. A duplicate of a document DMS
-  already has is deleted from the share too.
-- Taken: PDF, JPEG, PNG, TIFF and HEIC. Other types are left on the share
-  and listed on **Status**. Names starting with a dot, and names ending in
-  `.part`, `.tmp`, `.crdownload` or `~`, are left alone (files still being
-  copied).
-- A file that fails is left and tried again at the next check; after three
-  failures it is moved to `failed/` on the share with a `<name>.error.txt`
-  beside it saying why, and listed on **Status**. Put it back in the share
-  to try again. `failed/` itself is never read.
-- A folder named `local_only` anywhere in the path keeps its documents away
-  from Claude, as in the consume folder.
-- **Status** shows the last check, what is waiting and what failed;
-  `dms doctor` shows the last check too. NFS has no password, so only the
-  admin can change these settings. On the NAS: NFSv4 on, the export limited
-  to this container's address, and a Mapall user that owns the dataset, so
-  DMS can delete what it has taken.
-
 ## The Samba share
 
 Desktops on the network can browse every document as files and drop new

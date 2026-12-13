@@ -207,9 +207,9 @@ done
 # Caddy's unit must be the one that lets it open ports 80 and 443 as its own user.
 in_root sh -c 'grep -q "^AmbientCapabilities=.*CAP_NET_BIND_SERVICE" /usr/lib/systemd/system/caddy.service /lib/systemd/system/caddy.service 2>/dev/null' ||
 	{ echo "caddy.service does not grant CAP_NET_BIND_SERVICE" >&2; exit 1; }
-# DMS's own units that talk NFS (backups, the ingest share, the page's Test
-# buttons) must connect from a reserved port, as a NAS expects.
-for unit in dms-web dms-worker dms-backup; do
+# DMS's own units that talk NFS (backups and the page's Test button) must
+# connect from a reserved port, as a NAS expects.
+for unit in dms-web dms-backup; do
 	in_root grep -q "^AmbientCapabilities=CAP_NET_BIND_SERVICE" /etc/systemd/system/\$unit.service ||
 		{ echo "\$unit.service does not grant CAP_NET_BIND_SERVICE (needed for NFS)" >&2; exit 1; }
 done

@@ -1,4 +1,5 @@
-"""The worker service: polls the consume folder and the ingest share, and runs queued jobs.
+"""The worker service: polls the consume folder, runs queued jobs and keeps the Samba
+share's folders up to date.
 
 It starts whether or not the NAS is there. While /data is unavailable it does
 nothing but check again; it never falls back to the container's disk."""
@@ -12,7 +13,7 @@ import sqlite3
 import threading
 import time
 
-from . import batch, claude, claude_steps, db, ingest, jobs, pipeline, share, sidecar, smb, storage
+from . import batch, claude, claude_steps, db, ingest, jobs, pipeline, sidecar, smb, storage
 from .config import Settings, get_settings
 from .extract import ExtractError
 
@@ -89,13 +90,6 @@ def run_once(conn: sqlite3.Connection, settings: Settings | None = None, scan: b
     except storage.StorageUnavailable as exc:
         summary.update(nas_ok=False, nas_reason=str(exc))
         return summary
-    try:
-        # The NFS ingest share, as often as Settings → Ingest share says (it keeps its own clock).
-        taken = share.poll(conn, settings)
-        if taken is not None:
-            summary["share"] = taken
-    except Exception:
-        log.exception("ingest share check failed")
     try:
         claude_steps.resume_waiting(conn, settings)
         last_poll = float(db.kv_get(conn, "batch_last_poll", "0"))

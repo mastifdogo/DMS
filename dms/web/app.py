@@ -21,7 +21,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 import json
 
-from .. import __version__, ask, auth, backup, claude_key, claude_steps, db, index, ingest, jobs, markup, review, share, smb, spend, storage, tls, updates
+from .. import __version__, ask, auth, backup, claude_key, claude_steps, db, index, ingest, jobs, markup, review, smb, spend, storage, tls, updates
 from . import api, files, uploads
 from ..config import get_settings
 
@@ -411,7 +411,6 @@ def create_app() -> FastAPI:
                           tokens=auth.list_api_tokens(conn), key=claude_key.view(settings),
                           backup_form=extra.pop("backup_form", None) or backup.load(conn),
                           backup_last=backup.last(conn),
-                          share_form=extra.pop("share_form", None) or share.load(conn),
                           smb_form=extra.pop("smb_form", None) or smb.load(conn),
                           smb_state={"available": smb.requests_available(settings), "pending": smb.pending(settings),
                                      "result": smb.last_result(settings), "view": smb.view_state(conn),
@@ -489,7 +488,7 @@ def create_app() -> FastAPI:
 
     # Backups go to an NFS export DMS writes to itself. NFS has no password,
     # so this is Settings-only (the one admin login; API tokens never reach
-    # these routes). The same goes for the ingest share below.
+    # these routes).
     @app.post("/settings/backups")
     def backups_save(request: Request, server: str = Form(""), export: str = Form(""),
                      directory: str = Form(""), uid: str = Form("990"), gid: str = Form("990"),
@@ -543,32 +542,6 @@ def create_app() -> FastAPI:
         return FileResponse(path, media_type="application/vnd.sqlite3", filename=f"{name}.db",
                             headers={"Cache-Control": "no-store"},
                             background=BackgroundTask(shutil.rmtree, folder, ignore_errors=True))
-
-    @app.post("/settings/share")
-    def share_save(request: Request, enabled: str = Form(""), server: str = Form(""), export: str = Form(""),
-                   directory: str = Form(""), uid: str = Form("990"), gid: str = Form("990"),
-                   interval: str = Form("1"), conn=Depends(get_conn)):
-        cfg, errors = share.from_form(enabled, server, export, directory, uid, gid, interval)
-        if errors:
-            return settings_view(request, conn, status_code=400, share_form=cfg, share_errors=errors)
-        share.save(conn, cfg)
-        if cfg["enabled"]:
-            every = "every minute" if cfg["interval"] == 1 else f"every {cfg['interval']} minutes"
-            message = f"DMS now takes in documents from {share.label(cfg)}, checking {every}."
-        else:
-            message = "The ingest share is off: DMS does not look at it."
-        return settings_done(request, message, "share")
-
-    @app.post("/settings/share/test")
-    def share_test(request: Request, enabled: str = Form(""), server: str = Form(""), export: str = Form(""),
-                   directory: str = Form(""), uid: str = Form("990"), gid: str = Form("990"),
-                   interval: str = Form("1"), conn=Depends(get_conn)):
-        cfg, errors = share.from_form("on", server, export, directory, uid, gid, interval)
-        cfg["enabled"] = enabled.lower() == "on"
-        if errors:
-            return settings_view(request, conn, status_code=400, share_form=cfg, share_errors=errors)
-        ok, message = share.test(cfg)
-        return settings_view(request, conn, share_form=cfg, share_test={"ok": ok, "message": message})
 
     @app.post("/settings/smb")
     def smb_save(request: Request, enabled: str = Form(""), username: str = Form("dms"), password: str = Form(""),
@@ -639,8 +612,6 @@ def create_app() -> FastAPI:
                 " ORDER BY id DESC LIMIT 20").fetchall(),
             consume=conn.execute("SELECT * FROM consume_seen ORDER BY path LIMIT 100").fetchall(),
             backup_cfg=backup.load(conn), backup_last=backup.last(conn), backup_where=backup.where(backup.load(conn)),
-            share_cfg=share.load(conn), share_label=share.label(share.load(conn)), share_last=share.last(conn),
-            share_seen=share.seen(conn),
             languages=[(lang, lang in installed) for lang in settings.languages],
             api_key_set=bool(settings.anthropic_api_key),
             tls=tls.info(settings), tls_served=tls.served(settings) if settings.behind_caddy else None,

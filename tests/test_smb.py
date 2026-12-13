@@ -229,3 +229,9 @@ def test_samba_accepts_the_configuration(env, tmp_path):
     out = subprocess.run(["testparm", "-s", str(conf)], capture_output=True, text=True)
     assert out.returncode == 0, out.stderr
     assert "Unknown parameter" not in out.stderr and "Ignoring unknown" not in out.stderr, out.stderr
+
+
+def test_the_nfs_ingest_share_is_gone(env, conn):
+    """The Import folder replaced it: its table and settings were dropped."""
+    assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'share_seen'").fetchone()
+    assert db.kv_get(conn, "ingest_share") is None

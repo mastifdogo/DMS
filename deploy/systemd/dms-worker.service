@@ -1,6 +1,6 @@
 # /etc/systemd/system/dms-worker.service
 [Unit]
-Description=DMS worker (consume folder, ingest share, OCR, Claude, indexing)
+Description=DMS worker (consume folder, OCR, Claude, indexing, Samba share folders)
 Documentation=https://github.com/mastifdogo/DMS
 Wants=network-online.target
 After=network-online.target
@@ -28,11 +28,8 @@ MemoryHigh=1280M
 MemoryMax=1536M
 TasksMax=256
 
-# The ingest share (Settings → Ingest share) is an NFS export, which expects
-# its client on a reserved port (below 1024), as the kernel's own client uses:
-# this right and no other.
-AmbientCapabilities=CAP_NET_BIND_SERVICE
-CapabilityBoundingSet=CAP_NET_BIND_SERVICE
+# No capabilities: the worker talks to no NFS export itself.
+CapabilityBoundingSet=
 
 # See dms-web.service for why this is "full" and not "strict".
 NoNewPrivileges=yes

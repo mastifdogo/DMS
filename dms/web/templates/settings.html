@@ -210,49 +210,6 @@
   {% endif %}
   {% endif %}
 </div>
-{% set sh = share_form %}
-{% set serr = share_errors or {} %}
-<div class="card" id="share">
-  <h2>Ingest share</h2>
-  <p class="small muted">An NFS export your scanners and phones save documents into. DMS checks it, takes in each new file
-    the way an upload is taken in, and then deletes it from the share. It can be on the same NAS as the backups, but use a
-    folder of its own.</p>
-  {% if share_test %}<div class="notice {{ 'ok' if share_test.ok else 'error' }}" role="{{ 'status' if share_test.ok else 'alert' }}">{{ share_test.message }}</div>{% endif %}
-  {% if serr %}<div class="notice error" role="alert">Nothing was saved: check the fields marked below.</div>{% endif %}
-  <form class="stack" method="post" action="/settings/share" autocomplete="off">
-    <label class="inline"><input type="checkbox" name="enabled" value="on" {% if sh.enabled %}checked{% endif %}> Take in documents from this share</label>
-    <div class="row">
-      <label>Server <input name="server" value="{{ sh.server }}" placeholder="nas.local or 192.168.1.20" {% if serr.server %}aria-invalid="true"{% endif %}></label>
-      <label>Export path <input name="export" value="{{ sh.export }}" placeholder="/mnt/tank/scans" {% if serr.export %}aria-invalid="true"{% endif %}></label>
-    </div>
-    <label>Folder in the export <input name="directory" value="{{ sh.directory }}" placeholder="leave empty for the whole export" {% if serr.directory %}aria-invalid="true"{% endif %}></label>
-    <div class="row">
-      <label>User id <input name="uid" type="number" min="0" value="{{ sh.uid }}" {% if serr.uid %}aria-invalid="true"{% endif %}></label>
-      <label>Group id <input name="gid" type="number" min="0" value="{{ sh.gid }}" {% if serr.gid %}aria-invalid="true"{% endif %}></label>
-    </div>
-    <label>Check every (minutes) <input name="interval" type="number" min="1" max="60" value="{{ sh.interval }}" {% if serr.interval %}aria-invalid="true"{% endif %}></label>
-    {% for field, problem in serr.items() %}<p class="small" role="alert"><strong>{{ labels[field] }}</strong> {{ problem }}.</p>{% endfor %}
-    <p class="small muted">PDF, JPEG, PNG, TIFF and HEIC files are taken, from every folder in it (devices often make one per day).
-      A file is taken once it has stopped changing between two checks. Files whose name starts with a dot or ends in
-      <code>.part</code>, <code>.tmp</code> or <code>~</code> are left alone. A file that fails three times is moved to
-      <code>failed/</code> on the share, with a note saying why. Documents in a folder named <code>local_only</code> are never sent to Claude.</p>
-    <details>
-      <summary class="small">Setting up the share (TrueNAS and others)</summary>
-      <ol class="small">
-        <li>A dataset of its own for incoming scans, shared over NFS (NFSv4 on, as for the backups) with this container's
-          IP address, and over SMB if your devices save that way.</li>
-        <li><strong>Mapall User/Group</strong> to a NAS user that owns the dataset, so DMS may delete what it has taken in.</li>
-        <li>Point the scanners' "scan to folder" and the phones' share target at that dataset.</li>
-        <li>Press <strong>Test</strong> below: it counts the documents waiting and checks DMS may delete there.</li>
-      </ol>
-    </details>
-    <div class="toolbar">
-      <button class="primary" type="submit" title="Save these settings; with the box ticked, DMS starts checking the share">Save</button>
-      <button type="submit" formaction="/settings/share/test" title="Connect, count the documents waiting, and check DMS may delete there">Test</button>
-    </div>
-  </form>
-  <p class="small muted">What DMS found there last is on <a href="/status#share">Status</a>.</p>
-</div>
 {% set sm = smb_form %}
 {% set smerr = smb_errors or {} %}
 {% set smst = smb_state %}

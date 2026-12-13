@@ -677,7 +677,7 @@ def cmd_doctor(args) -> int:
                    f"{waiting} document(s) not written yet; the worker writes them when the NAS is there")
         if auth.user_count(conn) == 0 and settings.auth_enabled:
             report("warn", "login", "no login exists yet: run `dms create-admin`")
-        from . import backup, share
+        from . import backup
 
         cfg = backup.load(conn)
         last = backup.last(conn)
@@ -687,10 +687,6 @@ def cmd_doctor(args) -> int:
             report("warn", "backups", f"to {backup.where(cfg)}; the last one failed: {last['message']}")
         else:
             report("ok", "backups", f"to {backup.where(cfg)}" + ("" if last else ", none made yet"))
-        if version >= 6 and share.load(conn)["enabled"]:
-            seen = share.last(conn)
-            report("ok" if seen is None or seen["ok"] else "warn", "ingest share",
-                   share.label(share.load(conn)) + (f": {seen['message']}" if seen else ", not checked yet"))
         conn.close()
         if settings.db_path.resolve().is_relative_to(data.resolve()):
             report("FAIL", "database location", f"the database is inside {data}; it must be on this machine's own disk, never on the NAS")
