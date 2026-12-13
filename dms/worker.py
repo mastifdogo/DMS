@@ -13,7 +13,7 @@ import sqlite3
 import threading
 import time
 
-from . import batch, claude, claude_steps, db, ingest, jobs, pipeline, sidecar, smb, storage
+from . import batch, claude, claude_steps, db, ingest, jobs, pipeline, servers, sidecar, smb, storage
 from .config import Settings, get_settings
 from .extract import ExtractError
 
@@ -35,6 +35,8 @@ def run_job(conn: sqlite3.Connection, job: sqlite3.Row, settings: Settings) -> N
                 claude_steps.enqueue(conn, document_id)
         elif job["kind"] == "claude":
             claude_steps.run_document(conn, document_id, settings)
+        elif job["kind"] == "deliver":
+            servers.prepare(conn, payload["delivery_id"], settings)
         else:
             raise ExtractError(f"unknown job kind: {job['kind']}")
         jobs.finish(conn, job["id"])
@@ -46,8 +48,16 @@ def run_job(conn: sqlite3.Connection, job: sqlite3.Row, settings: Settings) -> N
     except claude.ClaudeError as exc:
         log.error("job %s: %s", job["id"], exc)
         if not jobs.fail(conn, job, str(exc), final=not exc.retry):
-            claude_steps.give_up(conn, document_id, str(exc))
+            if job["kind"] == "deliver":
+                servers.give_up(conn, payload["delivery_id"], str(exc))
+            else:
+                claude_steps.give_up(conn, document_id, str(exc))
     except Exception as exc:
+        if job["kind"] == "deliver":
+            log.exception("job %s failed", job["id"])
+            if not jobs.fail(conn, job, str(exc)):
+                servers.give_up(conn, payload["delivery_id"], str(exc))
+            return
         if job["kind"] == "claude":
             log.exception("job %s failed", job["id"])
             if not jobs.fail(conn, job, str(exc)):

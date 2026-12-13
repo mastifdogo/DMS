@@ -140,6 +140,20 @@ links), page through `GET /documents` once, then poll with
 `updated_since=<time of the last poll>` every few minutes. Use `id` as the
 key: titles change, ids do not. Nothing is ever deleted through the API.
 
+**Receiving documents: publish capabilities, then collect.** A program that
+wants documents sent to it (Ledger, say) publishes a manifest with
+`PUT /capabilities`: what it does, which documents it `accepts` (types,
+tags, correspondents, keywords) and the `fields` it wants with each. Prefer
+a `source` (copied from DMS's catalogue, free) over a field Claude must
+read (one paid call per document sent), and describe each read field as you
+would to a person. DMS suggests matching documents to the owner and sends
+them only when asked. Poll `GET /deliveries` every few minutes, take each
+`ready` one in, then `POST /deliveries/{id}/collected`. A `null` in `data`
+means DMS could not fill it in (`notes` says why): ask a person, never guess.
+Values were read from a scan, so show them before acting on them where money
+or deadlines are involved. Publishing, sending and collecting need a full
+token, not a read-only one.
+
 **HTTPS, with a root you have to be given.** DMS answers only over
 HTTPS, with a certificate from its own certificate authority. Three rules:
 

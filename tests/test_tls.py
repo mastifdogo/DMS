@@ -134,7 +134,7 @@ def test_status_reports_tls(behind_caddy):
     good = token(behind_caddy)
     with TestClient(app_module.create_app(), client=CADDY) as client:
         body = client.get("/api/v1/status", headers=via_caddy("192.168.1.20", Authorization=f"Bearer {good}")).json()
-    assert body["api_version"] == api_module.API_VERSION == "1.1.0"
+    assert body["api_version"] == api_module.API_VERSION == "1.2.0"
     assert body["tls"]["root_sha256"] == expected
     assert len(expected.split(":")) == 32
     assert body["tls"]["names"] == ["dms", "dms.lan", "192.168.1.50"]
@@ -143,7 +143,7 @@ def test_status_reports_tls(behind_caddy):
 
 def test_openapi_says_https_and_describes_tls():
     spec = api_module.create_api().openapi()
-    assert spec["info"]["version"] == "1.1.0"
+    assert spec["info"]["version"] == "1.2.0"
     assert [server["url"] for server in spec["servers"]] == ["https://{host}/api/v1"]
     assert set(spec["components"]["schemas"]["TlsStatus"]["properties"]) == {"root_sha256", "names", "leaf_expires"}
     assert "tls" in spec["components"]["schemas"]["Status"]["required"]

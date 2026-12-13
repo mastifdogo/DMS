@@ -58,6 +58,42 @@
     </details>
     {% endif %}
 
+    {% if servers and doc.status == "done" %}
+    <details id="send" {% if server_suggestions or deliveries %}open{% endif %}>
+      <summary>Send to a connected server</summary>
+      {% for item in server_suggestions %}
+      <form method="post" action="/documents/{{ doc.id }}/send" class="suggestion">
+        <input type="hidden" name="server" value="{{ item.server }}">
+        <p><strong>{{ item.name }}</strong> may want this: {{ item.reasons|join("; ") }}.
+          {% if item.description %}<br><span class="small muted">{{ item.description }}</span>{% endif %}</p>
+        <button type="submit" title="Fill in the details {{ item.name }} asked for and queue the document for it">Send to {{ item.name }}</button>
+      </form>
+      {% endfor %}
+      <form method="post" action="/documents/{{ doc.id }}/send" class="stack">
+        <label for="send-server">{{ "Or send to" if server_suggestions else "Send to" }}</label>
+        <select id="send-server" name="server" required>
+          {% for entry in servers %}<option value="{{ entry.server }}">{{ entry.manifest.name }} ({{ entry.server }})</option>{% endfor %}
+        </select>
+        <button type="submit">Send</button>
+      </form>
+      <p class="small muted">The server gets the document with the details it asked for.
+        {% if doc.local_only %}This document is local_only: details are only copied from its catalogue entry, never read by Claude.
+        {% else %}Details not in the catalogue are read by Claude, which costs API money.{% endif %}</p>
+      {% if deliveries %}
+      <ul class="deliveries">
+        {% for item in deliveries %}
+        <li><strong>{{ item.server }}</strong>
+          <span class="badge {{ 'ok' if item.status == 'collected' else ('danger' if item.status == 'failed' else '') }}">{{ {"preparing": "preparing", "ready": "waiting to be collected", "collected": "collected", "failed": "failed"}[item.status] }}</span>
+          <span class="small muted">{{ item.created_at[:16]|replace("T", " ") }} by {{ item.requested_by }}</span>
+          {% for note in item.notes %}<br><span class="small muted">{{ note }}</span>{% endfor %}
+          {% if item.reply %}<br><span class="small">Reply: {{ item.reply }}</span>{% endif %}
+        </li>
+        {% endfor %}
+      </ul>
+      {% endif %}
+    </details>
+    {% endif %}
+
     <div class="text-head">
       <h2>Transcription</h2>
       <div class="toggle" role="group" aria-label="Which text to show">

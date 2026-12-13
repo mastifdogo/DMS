@@ -143,6 +143,12 @@ documents wait; once a key is set they are picked up on their own.
 - **API.** `/api/v1`, JSON, with a secret token per program:
   `dms api-token create wiki`. Full reference in
   [docs/api.md](docs/api.md).
+- **Connected servers.** A program with a token (Ledger, say) publishes what
+  it does, which documents it wants and which details it needs from each.
+  A document's page suggests the servers it matches (no API call), and
+  **Send** queues it for the server with those details filled in: copied from
+  the catalogue, or read by Claude (never for `local_only` documents). The
+  server collects it through the API.
 
 ## Tests
 

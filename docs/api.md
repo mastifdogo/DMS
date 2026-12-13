@@ -13,7 +13,8 @@ network can use it the same way.
 - A machine-readable description (OpenAPI) is at `/api/v1/openapi.json`, also
   behind the token. Each release also carries it as the file `openapi.json`.
 - An error is `{"detail": "what went wrong"}` with a 4xx or 5xx status.
-- API version: 1.1 (`api_version` in `GET /status`).
+- API version: 1.2 (`api_version` in `GET /status`). 1.2 added connected
+  servers (capabilities, suggestions and deliveries); nothing else changed.
 
 ## HTTPS and the certificate
 
@@ -83,7 +84,8 @@ dms api-token revoke wiki
 
 `create` prints the token once; DMS keeps only a hash, so it cannot be
 shown again. A read-only token can use every `GET` below but cannot change
-documents, upload, ask or request summaries (the last two cost API money).
+documents, upload, ask or request summaries (the last two cost API money),
+nor publish capabilities, send documents or mark a delivery collected.
 After 20 requests with a bad token in five minutes, an address is refused for
 the rest of that time (429). The Status page lists tokens and when each was
 last used.
@@ -182,6 +184,147 @@ optional field `local_only=true`.
 `{"tags": [{"name": "housing", "documents": 12}]}` and the same shape under
 `correspondents`.
 
+## Connected servers
+
+A program with a token (the wiki, Ledger, …) can tell DMS what it does,
+which documents it is interested in and which details it needs from each.
+DMS then **suggests** sending matching documents to it, on the document's
+page and through the API, and when a person (or another program) **sends**
+one, DMS pulls the declared details out of the document and queues it,
+details included, for the server to **collect**. Nothing is sent without a
+person or program asking: suggestions are only suggestions.
+
+The server's name is its token's name. Publishing, sending and collecting
+need a full token; revoking the token removes the server's manifest and the
+documents waiting for it.
+
+### `PUT /capabilities`
+
+Publish (or replace) this server's manifest.
+
+```json
+{"name": "Ledger",
+ "description": "Bookkeeping: records bills and invoices.",
+ "accepts": {"doc_types": ["invoice", "receipt"], "tags": ["utilities"],
+             "correspondents": ["Riverside Water Company"],
+             "keywords": ["amount due", "VAT"]},
+ "fields": [
+   {"name": "vendor", "source": "correspondent"},
+   {"name": "issued", "type": "date", "source": "document_date"},
+   {"name": "total", "type": "amount", "description": "The total to pay, taxes included"},
+   {"name": "due_date", "type": "date", "description": "When payment is due"},
+   {"name": "category", "type": "string", "description": "What the bill is for",
+    "choices": ["utilities", "rent", "other"]}],
+ "include_text": true}
+```
+
+| Key | Meaning |
+|---|---|
+| `name` | Shown to people (1-100 characters) |
+| `description` | What the server does with what it gets; shown to people, and given to Claude when it reads fields |
+| `accepts` | `doc_types`, `tags`, `correspondents` (exact, case ignored) and `keywords` (whole words or phrases in the text). A document matching any of them is suggested |
+| `fields` | Up to 50 details to send with each document, below |
+| `include_text` | `true` (default): each delivery carries the full document, pages and text included, as `GET /documents/{id}` gives it. `false`: only the list entry and links |
+
+Each field has a `name` (letters, digits, `_`; the key in `data`), a
+`type` and either a `source` or a `description`:
+
+- `type`: `string`, `text`, `number`, `integer`, `boolean`, `date`
+  (`YYYY-MM-DD`), `amount` (`{"value": 87.4, "currency": "EUR"}`, currency
+  `null` when the document shows none) or `list` (of strings). `choices`
+  limits a `string` to a fixed list.
+- `source` copies the value from the catalogue, free and at once: `title`,
+  `summary`, `document_date`, `correspondent`, `doc_type`, `tags`,
+  `original_name`, `page_count`, `created_at`, or `entities:<type>` (`person`,
+  `organization`, `place`, `amount`, `reference_number`; the first one, or all
+  of them for a `list` field).
+- Without a `source`, Claude reads the value from the document, guided by
+  `description`: one call per delivery for all such fields, which costs API
+  money. Claude answers `null` rather than guess, and a value it could only
+  partly read (`[?]`) is `null` too.
+
+Answers `200` with the manifest as stored, plus `server` and `updated_at`;
+`422` when the manifest is not valid (the `detail` says where). Documents
+already sent keep the manifest they were sent with.
+
+### `GET /capabilities`, `DELETE /capabilities`
+
+This server's own manifest (`404` if it has published none), and withdrawing
+it (`204`): it is then neither suggested nor offered.
+
+### `GET /servers`
+
+Every server that has published a manifest:
+`{"servers": [{"server": "ledger", "updated_at": "…", "name": "Ledger", …}]}`.
+
+### `GET /documents/{id}/suggested-servers`
+
+Servers this document seems to be for, best match first. Matching is done by
+DMS itself from `accepts` (no API call, no cost). Servers the document has
+already been sent to are left out; a document still being processed has none.
+
+```json
+{"suggestions": [{"server": "ledger", "name": "Ledger",
+                  "description": "Bookkeeping: records bills and invoices.", "score": 6,
+                  "reasons": ["its type is invoice", "it is tagged utilities", "it mentions “amount due”"]}]}
+```
+
+### `POST /documents/{id}/send`
+
+```json
+{"server": "ledger"}
+```
+
+Queues the document for that server and answers `202` with
+`{"id": 3, "server": "ledger", "status": "preparing"}`. DMS fills in the
+fields in the background, usually within a minute. `404` no such document or
+server, `409` the document has not been processed yet. Sending again while a
+delivery is still `preparing` returns that delivery instead of a new one.
+
+A `local_only` document can be sent, but Claude never reads it: its fields
+without a `source` are `null`, and `notes` says why. The server must honour
+`document.local_only` as well.
+
+### `GET /deliveries`
+
+Documents sent to this server (the token's own only), oldest first.
+
+| Parameter | Meaning |
+|---|---|
+| `status` | `ready` (default), `preparing`, `collected`, `failed` or `all` |
+| `after` | Only deliveries with an id above this |
+| `limit` (1-100, default 20) | Paging; `has_more` says whether to ask again |
+
+```json
+{"deliveries": [{
+   "id": 3, "status": "ready", "requested_by": "admin",
+   "created_at": "…", "ready_at": "…", "collected_at": null,
+   "data": {"vendor": "Riverside Water Company", "issued": "2024-03-14",
+            "total": {"value": 87.4, "currency": "EUR"}, "due_date": "2024-04-14",
+            "category": "utilities"},
+   "notes": [], "error": null, "reply": null,
+   "document": {…the document, as GET /documents/{id} gives it…}}],
+ "has_more": false}
+```
+
+`data` has every declared field, `null` where nothing could be filled in;
+`notes` says why (not in the document, `local_only`, Claude unavailable or
+over its spend cap, unreadable). Treat the values as read from a scan: show
+them to a person before acting on them where it matters. `requested_by` is
+the login that sent it, or `api:<token name>`.
+
+Poll every few minutes, take each `ready` delivery in, then mark it
+collected. `GET /deliveries/{id}` returns one.
+
+### `POST /deliveries/{id}/collected`
+
+```json
+{"note": "Booked as bill 2024-112"}
+```
+
+Marks the delivery collected (the body is optional) and returns it. The note
+is shown on the document's page in DMS. `404` if it is not this server's.
+
 ## Asking
 
 ### `POST /ask`
@@ -248,7 +391,7 @@ key, spend cap reached, or the Claude API could not be reached.
 ### `GET /status`
 
 ```json
-{"version": "0.2.0", "api_version": "1.1.0",
+{"version": "0.2.0", "api_version": "1.2.0",
  "nas": {"ok": true, "reason": ""},
  "claude": {"state": "ok", "spent_usd": 0.42, "cap_usd": 10.0},
  "documents": {"done": 128, "pending": 2}, "needs_review": 3,
