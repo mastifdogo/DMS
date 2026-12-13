@@ -153,6 +153,10 @@ def create_app() -> FastAPI:
         response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "same-origin")
+        if request.url.path.startswith("/static/"):
+            # Ask each time whether it changed (an ETag answer is tiny), so the
+            # pages after an update never run with the stylesheet from before it.
+            response.headers.setdefault("Cache-Control", "no-cache")
         if settings.behind_caddy:
             response.headers.setdefault("Strict-Transport-Security", tls.HSTS)
         return response

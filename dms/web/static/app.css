@@ -343,6 +343,9 @@ tfoot td {
 	overflow: hidden;
 }
 .segmented label {
+	/* Holds its hidden radio button: without it, choosing scrolls the page to
+	   wherever the button ends up and the frame slides out of view. */
+	position: relative;
 	display: flex;
 	flex-direction: row;
 	align-items: center;
