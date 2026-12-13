@@ -487,11 +487,19 @@ def write_config(cfg: dict, settings: Settings) -> None:
             raise SmbError("Samba refused the configuration: " + (check.stderr or check.stdout).strip()[-300:])
 
 
+WSDD_UNITS = ("wsdd-server.service", "wsdd.service")   # Debian 13 names it wsdd-server
+
+
+def _wsdd_units() -> list[str]:
+    """Web Service Discovery, so Windows lists DMS under Network, if installed."""
+    return [unit for unit in WSDD_UNITS
+            if any(Path(base, unit).exists() for base in ("/usr/lib/systemd/system", "/lib/systemd/system"))][:1]
+
+
 def _service(enable: bool) -> None:
     if not _systemd():
         return
-    units = ["smbd.service"] + (["wsdd.service"] if Path("/usr/lib/systemd/system/wsdd.service").exists()
-                                or Path("/lib/systemd/system/wsdd.service").exists() else [])
+    units = ["smbd.service"] + _wsdd_units()
     if enable:
         out = _run(["systemctl", "enable", "--now", *units])
         if out.returncode != 0:
@@ -570,5 +578,5 @@ def setup(settings: Settings | None = None) -> str:
         return "kept the existing Samba settings"
     write_config({**DEFAULTS, "enabled": False}, settings)
     if shutil.which("systemctl"):
-        _run(["systemctl", "disable", "--now", "smbd.service", "wsdd.service"])
+        _run(["systemctl", "disable", "--now", "smbd.service", *_wsdd_units()])
     return "Samba installed and off: switch it on under Settings → Samba share"

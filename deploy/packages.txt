@@ -13,8 +13,8 @@ ca-certificates
 # The Samba share desktops browse (Settings → Samba share; off until switched on)
 samba
 samba-common-bin
-# so Windows lists DMS under Network
-wsdd
+# so Windows lists DMS under Network (Web Service Discovery)
+wsdd-server
 
 # HTTPS in front of the app, with its own certificate authority
 caddy
