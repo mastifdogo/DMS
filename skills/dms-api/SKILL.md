@@ -1,6 +1,6 @@
 ---
 name: dms-api
-description: Build or fix a program that talks to DMS, the self-hosted document archive (mastifdogo/DMS) that OCRs scans and serves them over a JSON API at /api/v1. Use whenever another server, container, script or app needs to search, read, upload or edit DMS documents, show scans or page images, ask DMS questions answered by Claude, or fetch Claude-written summary pages. Typical cases are the separate wiki, a dashboard, a bot, a sync or backup job, a scanner upload script. Also use when debugging such a client (401, 403, 429, 503, certificate not trusted, missing citations, local_only handling) or when the task mentions a DMS token (dwk_...), [[doc:123]] citations, or "the document archive API".
+description: Build or fix a program that talks to DMS, the self-hosted document archive (mastifdogo/DMS) that OCRs scans and serves them over a JSON API at /api/v1. Use whenever another server, container, script or app needs to search, read, upload or edit DMS documents, show scans or page images, ask DMS questions answered by Claude, fetch Claude-written summary pages, or receive documents DMS sends it (publish capabilities, collect deliveries with extracted details). Typical cases are the separate wiki, a dashboard, a bot, a sync or backup job, a scanner upload script. Also use when debugging such a client (401, 403, 429, 503, certificate not trusted, missing citations, local_only handling) or when the task mentions a DMS token (dwk_...), [[doc:123]] citations, or "the document archive API".
 ---
 
 # Using the DMS API
