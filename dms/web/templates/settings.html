@@ -1,9 +1,16 @@
 {% extends "base.html" %}
 {% block title %}Settings · DMS{% endblock %}
-{% block main_class %}narrow{% endblock %}
+{% block win_title %}Settings{% endblock %}
+{% block above_notices %}
+<nav class="tabs" aria-label="Settings">
+  {% for slug, (label, hint) in tabs.items() %}
+  <a href="/settings/{{ slug }}" title="{{ hint }}" {% if slug == tab %}aria-current="page"{% endif %}>{{ label }}</a>
+  {% endfor %}
+</nav>
+{% endblock %}
 {% block content %}
-<h1>Settings</h1>
-<div class="card">
+{% if tab == "appearance" %}
+<div class="card" style="max-width:480px">
   <h2 id="theme-label">Theme</h2>
   <div class="segmented" role="radiogroup" aria-labelledby="theme-label">
     <label><input type="radio" name="theme" value="system"> System</label>
@@ -12,15 +19,18 @@
   </div>
   <p class="small muted">System follows this device. The choice is kept in this browser.</p>
 </div>
-{% if auth_enabled %}
-<div class="card">
+{% endif %}
+{% if tab == "account" %}
+<div class="card" style="max-width:480px">
   <h2>Password</h2>
   <p>Signed in as <strong>{{ user }}</strong>.</p>
   <a class="button" href="/change-password" title="Choose a new password for this login">Change password</a>
-  <p class="small muted">Forgotten it? On the container's console: <code>dms create-admin</code> prints a new one.</p>
+  <p class="small muted">Forgotten it? On the Proxmox host: <code>pct exec &lt;ctid&gt; -- dms reset-admin-password</code> prints a new one,
+    to be changed at the next sign-in.</p>
 </div>
 {% endif %}
-<div class="card" id="claude">
+{% if tab == "claude" %}
+<div class="card" id="claude" style="max-width:640px">
   <h2>Claude</h2>
   {% if key_error %}<div class="notice error" role="alert">{{ key_error }}</div>{% endif %}
   <p>{% if key.source == "settings" %}<span class="badge ok">Key saved</span> {% if key.ending %}ending in <code>…{{ key.ending }}</code>{% endif %}
@@ -42,6 +52,13 @@
     ${{ "%.2f"|format(claude.cap) }} a month (<code>DMS_MONTHLY_SPEND_CAP_USD</code> in <code>{{ env_file }}</code>).
     Documents tagged or foldered <code>local_only</code> are never sent.</p>
 </div>
+<div class="card" style="max-width:640px">
+  <h2>Everything else</h2>
+  <p class="small muted">The monthly spend cap, the models and OCR languages are set on the container's console, in
+    <code>{{ env_file }}</code>. <a href="/status">Status</a> shows what is in effect.</p>
+</div>
+{% endif %}
+{% if tab == "connections" %}
 {% if tls %}
 <div class="card" id="names">
   <h2>Connect another server</h2>
@@ -136,10 +153,12 @@
   <p class="small muted">One token per program, so one can be revoked without touching the others. A program sends it as
     <code>Authorization: Bearer &lt;token&gt;</code> (<code>DMS_TOKEN</code> for the bundled client).</p>
 </div>
+{% endif %}
+{% if tab == "backups" %}
 {% set b = backup_form %}
 {% set err = backup_errors or {} %}
 {% set labels = {"server": "Server", "export": "Export path", "directory": "Folder", "uid": "User id", "gid": "Group id", "keep_days": "Keep days", "interval": "Check every"} %}
-<div class="card backups" id="backups">
+<div class="card backups" id="backups" style="max-width:640px">
   <h2>Backups</h2>
   <p class="small muted">Every night, and before every update, DMS copies its database (logins, tags, text, summaries, tokens)
     to an NFS export on your NAS. The originals are not in it: they are already on the NAS, under <code>/data</code>.</p>
@@ -206,14 +225,16 @@
   </div>
   <p class="small muted">To restore one, see <em>Restoring into a new container</em> in the operations guide (<code>docs/operations.md</code>).</p>
   {% else %}
-  <a class="button" href="/settings/backups/list#backups" title="Connect to the export and list the newest backups">Show backups</a>
+  <a class="button" href="/settings/backups/list" title="Connect to the export and list the newest backups">Show backups</a>
   {% endif %}
   {% endif %}
 </div>
+{% endif %}
+{% if tab == "samba" %}
 {% set sm = smb_form %}
 {% set smerr = smb_errors or {} %}
 {% set smst = smb_state %}
-<div class="card" id="smb">
+<div class="card" id="smb" style="max-width:640px">
   <h2>Samba share</h2>
   <p class="small muted">Lets desktops on your network browse every document as files, in a folder for each tag and a
     subfolder for each subtag (<code>finance/taxes</code> is Finance › Taxes). Documents are named by date, correspondent
@@ -252,9 +273,6 @@
     </div>
   </form>
 </div>
-<div class="card">
-  <h2>Everything else</h2>
-  <p class="small muted">The monthly spend cap, the models and OCR languages are set on the container's console, in
-    <code>{{ env_file }}</code>. <a href="/status">Status</a> shows what is in effect; <a href="/updates">Updates</a> installs new releases.</p>
-</div>
+{% endif %}
+{% if tab == "updates" %}{% include "_updates.html" %}{% endif %}
 {% endblock %}

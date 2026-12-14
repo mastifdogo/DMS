@@ -76,6 +76,21 @@ def render(request: Request, name: str, status_code: int = 200, **context) -> HT
     return templates.TemplateResponse(request, name, context, status_code=status_code)
 
 
+def settings_tabs(settings) -> dict[str, tuple[str, str]]:
+    """Settings' tabs, in order: the visitor's own first, then the admin's.
+    Each is (label, title); a tab not listed here is refused."""
+    tabs: dict[str, tuple[str, str]] = {}
+    if settings.auth_enabled:
+        tabs["account"] = ("Account", "Your login and password")
+    tabs["appearance"] = ("Appearance", "Theme")
+    tabs["claude"] = ("Claude", "The Claude API key, and what is set on the console")
+    tabs["connections"] = ("Connections", "Names in the certificate, and API tokens for other programs")
+    tabs["samba"] = ("Samba", "The Samba share desktops browse")
+    tabs["backups"] = ("Backups", "Backups to an NFS export on the NAS")
+    tabs["updates"] = ("Updates", "New releases from GitHub")
+    return tabs
+
+
 def redirect(request: Request, url: str) -> Response:
     """Redirect that also works for a request made by htmx."""
     if request.headers.get("HX-Request"):
@@ -415,13 +430,17 @@ def create_app() -> FastAPI:
 
     # ---- status ------------------------------------------------------------
 
-    def settings_view(request: Request, conn, status_code: int = 200, **extra):
+    def settings_view(request: Request, conn, tab: str, status_code: int = 200, **extra):
         settings = get_settings()
+        if tab not in settings_tabs(settings):
+            raise HTTPException(404, "No such page")
         names = None
         if settings.behind_caddy:
             names = {"available": tls.requests_available(settings), "pending": tls.pending(settings),
                      "result": tls.last_result(settings), "host": (request.headers.get("host") or "").split(":")[0].lower()}
         response = render(request, "settings.html", status_code=status_code,
+                          tab=tab, tabs=settings_tabs(settings),
+                          updates=updates.view(settings) if tab == "updates" else None,
                           tls=tls.info(settings) if settings.behind_caddy else None, names=names,
                           tokens=auth.list_api_tokens(conn), key=claude_key.view(settings),
                           manifests={entry["server"]: entry["manifest"] for entry in servers.servers(conn)},
@@ -436,13 +455,15 @@ def create_app() -> FastAPI:
         response.headers["Cache-Control"] = "no-store"
         return response
 
-    def settings_done(request: Request, message: str, anchor: str = "") -> Response:
+    def settings_done(request: Request, message: str, tab: str) -> Response:
         request.session["flash"] = message
-        return redirect(request, "/settings" + (f"#{anchor}" if anchor else ""))
+        return redirect(request, f"/settings/{tab}")
 
+    # Settings is one window with a row of tabs, each a page of its own
+    # (/settings/<tab>), Updates among them. /settings opens the first.
     @app.get("/settings")
-    def settings_page(request: Request, conn=Depends(get_conn)):
-        return settings_view(request, conn)
+    def settings_first(request: Request):
+        return RedirectResponse("/settings/" + next(iter(settings_tabs(get_settings()))), status_code=303)
 
     # The Claude API key. It arrives in a form body (never in a URL, never
     # logged), goes to one file on the container's disk and is not shown again.
@@ -451,10 +472,10 @@ def create_app() -> FastAPI:
         try:
             key = claude_key.clean(key)
         except claude_key.InvalidKey as exc:
-            return settings_view(request, conn, status_code=400, key_error=str(exc))
+            return settings_view(request, conn, "claude", status_code=400, key_error=str(exc))
         verdict = claude_key.check(key)
         if verdict == "rejected":
-            return settings_view(request, conn, status_code=400,
+            return settings_view(request, conn, "claude", status_code=400,
                                  key_error="Anthropic did not accept that key. Nothing was saved.")
         claude_key.save(key)
         db.kv_set(conn, "claude_last_error", "")
@@ -476,16 +497,16 @@ def create_app() -> FastAPI:
                 raise ValueError("keep the name under 60 characters")
             token = auth.create_api_token(conn, name, read_only=read_only == "on")
         except ValueError as exc:
-            return settings_view(request, conn, status_code=400, token_error=str(exc)[:1].upper() + str(exc)[1:] + ".")
+            return settings_view(request, conn, "connections", status_code=400, token_error=str(exc)[:1].upper() + str(exc)[1:] + ".")
         conn.commit()
-        return settings_view(request, conn, new_token={"name": " ".join(name.split()), "value": token})
+        return settings_view(request, conn, "connections", new_token={"name": " ".join(name.split()), "value": token})
 
     @app.post("/settings/tokens/revoke")
     def token_revoke(request: Request, name: str = Form(""), conn=Depends(get_conn)):
         found = auth.revoke_api_token(conn, name)
         conn.commit()
         return settings_done(request, f"Token '{name}' revoked. Programs using it are refused from now on." if found
-                             else f"There is no token named '{name}'.", "tokens")
+                             else f"There is no token named '{name}'.", "connections")
 
     # Names in the certificate: the app asks, root applies (dms-tls.path).
     @app.post("/settings/names/{action}")
@@ -499,8 +520,8 @@ def create_app() -> FastAPI:
                 raise tls.TlsError(f"You are using {host} right now. Open DMS by another name first, then remove this one")
             name = tls.ask(action, name, settings)
         except tls.TlsError as exc:
-            return settings_view(request, conn, status_code=400, names_error=str(exc)[:1].upper() + str(exc)[1:] + ".")
-        return settings_done(request, f"Asked to {action} {name}. It is applied within a few seconds: reload this page.", "names")
+            return settings_view(request, conn, "connections", status_code=400, names_error=str(exc)[:1].upper() + str(exc)[1:] + ".")
+        return settings_done(request, f"Asked to {action} {name}. It is applied within a few seconds: reload this page.", "connections")
 
     # Backups go to an NFS export DMS writes to itself. NFS has no password,
     # so this is Settings-only (the one admin login; API tokens never reach
@@ -511,7 +532,7 @@ def create_app() -> FastAPI:
                      keep_days: str = Form("30"), conn=Depends(get_conn)):
         cfg, errors = backup.from_form(server, export, directory, uid, gid, keep_days)
         if errors:
-            return settings_view(request, conn, status_code=400, backup_form=cfg, backup_errors=errors)
+            return settings_view(request, conn, "backups", status_code=400, backup_form=cfg, backup_errors=errors)
         backup.save(conn, cfg)
         return settings_done(request, "Backups now go to " + backup.where(cfg) + ". The next one is tonight;"
                              " Back up now makes one at once.", "backups")
@@ -522,9 +543,9 @@ def create_app() -> FastAPI:
                      keep_days: str = Form("30"), conn=Depends(get_conn)):
         cfg, errors = backup.from_form(server, export, directory, uid, gid, keep_days)
         if errors:
-            return settings_view(request, conn, status_code=400, backup_form=cfg, backup_errors=errors)
+            return settings_view(request, conn, "backups", status_code=400, backup_form=cfg, backup_errors=errors)
         ok, message, _ = backup.nfs.test_target(backup.target(cfg), app="DMS")
-        return settings_view(request, conn, backup_form=cfg, backup_test={"ok": ok, "message": message})
+        return settings_view(request, conn, "backups", backup_form=cfg, backup_test={"ok": ok, "message": message})
 
     @app.post("/settings/backups/now")
     def backups_now(request: Request, conn=Depends(get_conn)):
@@ -532,7 +553,7 @@ def create_app() -> FastAPI:
             message = backup.run(get_settings())
         except backup.BackupError as exc:
             message = str(exc)
-            return settings_view(request, conn, status_code=502,
+            return settings_view(request, conn, "backups", status_code=502,
                                  backup_test={"ok": False, "message": "The backup failed: " + message[:1].upper() + message[1:] + "."})
         return settings_done(request, message, "backups")
 
@@ -540,12 +561,12 @@ def create_app() -> FastAPI:
     def backups_list(request: Request, conn=Depends(get_conn)):
         cfg = backup.load(conn)
         if not backup.configured(cfg):
-            return redirect(request, "/settings#backups")
+            return redirect(request, "/settings/backups")
         try:
             found = backup.list_nfs(cfg)
         except backup.BackupError as exc:
-            return settings_view(request, conn, backup_test={"ok": False, "message": str(exc)})
-        return settings_view(request, conn, nfs_backups=found)
+            return settings_view(request, conn, "backups", backup_test={"ok": False, "message": str(exc)})
+        return settings_view(request, conn, "backups", nfs_backups=found)
 
     @app.get("/settings/backups/fetch/{name}")
     def backups_fetch(name: str, conn=Depends(get_conn)):
@@ -573,12 +594,12 @@ def create_app() -> FastAPI:
         if not smb.requests_available(settings):
             errors["enabled"] = "cannot be changed on this page: this install has no dms-smb unit (run deploy/install.sh)"
         if errors:
-            return settings_view(request, conn, status_code=400, smb_form=cfg, smb_errors=errors)
+            return settings_view(request, conn, "samba", status_code=400, smb_form=cfg, smb_errors=errors)
         smb.save(conn, cfg)
         smb.ask(cfg, password, settings)
         message = ("The Samba share is being switched on. Reload this page in a few seconds; the folders are filled "
                    "within a minute." if cfg["enabled"] else "The Samba share is being switched off.")
-        return settings_done(request, message, "smb")
+        return settings_done(request, message, "samba")
 
     @app.get("/settings/root-certificate")
     def root_certificate(request: Request):
@@ -590,21 +611,26 @@ def create_app() -> FastAPI:
         return Response(path.read_bytes(), media_type="application/x-pem-file",
                         headers={"Content-Disposition": 'attachment; filename="dms-root.crt"'})
 
+    # After every other /settings/... page, so a tab's name never hides one.
+    @app.get("/settings/{tab}")
+    def settings_page(request: Request, tab: str, conn=Depends(get_conn)):
+        return settings_view(request, conn, tab)
+
     @app.get("/updates")
-    def updates_page(request: Request):
-        return render(request, "updates.html", updates=updates.view(get_settings()))
+    def updates_page():
+        return RedirectResponse("/settings/updates", status_code=303)
 
     @app.post("/updates/check")
     def update_check(request: Request):
         if updates.available():
             updates.request_check()
-        return redirect(request, "/updates")
+        return redirect(request, "/settings/updates")
 
     @app.post("/updates/auto")
     def update_auto(request: Request, auto: str = Form("")):
         if updates.available():
             updates.set_auto(auto == "on")
-        return redirect(request, "/updates")
+        return redirect(request, "/settings/updates")
 
     @app.get("/status")
     def status_page(request: Request, conn=Depends(get_conn)):

@@ -164,7 +164,7 @@ def test_settings_page_asks_root_and_keeps_no_password(env, conn, client, unit):
     assert json.loads(request.read_text()) == {"enabled": True, "username": "marcus", "import_enabled": True,
                                                "include_local_only": False, "password": "secret12"}
     assert "secret12" not in json.dumps(db.kv_get(conn, smb.KV_KEY)), "the password is not in the database"
-    assert "being applied" in client.get("/settings").text
+    assert "being applied" in client.get("/settings/samba").text
 
 
 def test_settings_page_refuses_without_a_password_or_the_unit(env, conn, client):
@@ -184,7 +184,7 @@ def test_settings_page_shows_the_addresses_once_running(env, conn, client, unit)
     conn.commit()
     smb.result_file(env).write_text(json.dumps({"ok": True, "message": "share on", "running": True,
                                                 "password_set": True, "username": "marcus"}))
-    page = client.get("/settings").text
+    page = client.get("/settings/samba").text
     assert "\\\\testserver\\Documents" in page and "smb://testserver/Import" in page
     assert "leave empty to keep it" in page
 

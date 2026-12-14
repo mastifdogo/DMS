@@ -30,7 +30,7 @@ def checked(monkeypatch):
 # ---- the Claude API key --------------------------------------------------------
 
 def test_key_is_saved_to_a_private_file_and_never_shown(env, client, checked, caplog):
-    assert "No key" in client.get("/settings").text
+    assert "No key" in client.get("/settings/claude").text
     answer = client.post("/settings/claude-key", data={"key": f"  {KEY}\n"}, follow_redirects=False)
     assert answer.status_code == 303
     path = config.key_file(env)
@@ -39,7 +39,7 @@ def test_key_is_saved_to_a_private_file_and_never_shown(env, client, checked, ca
     assert path.parent == env.db_path.parent and env.data_dir not in path.parents
     settings = config.get_settings()                    # picked up without a restart
     assert settings.anthropic_api_key == KEY and settings.api_key_source == "settings"
-    page = client.get("/settings").text
+    page = client.get("/settings/claude").text
     assert "Key saved" in page and "…wxyz" in page and KEY not in page
     assert KEY not in caplog.text and KEY not in repr(settings)
     conn = db.connect(env.db_path)
@@ -62,7 +62,7 @@ def test_a_rejected_or_malformed_key_is_not_saved(env, client, checked):
 def test_key_is_saved_when_anthropic_cannot_be_reached(env, client, checked):
     checked[0]["value"] = "unknown"
     client.post("/settings/claude-key", data={"key": KEY}, follow_redirects=False)
-    assert "could not be reached" in client.get("/settings").text
+    assert "could not be reached" in client.get("/settings/claude").text
     assert config.get_settings().anthropic_api_key == KEY
 
 
@@ -70,7 +70,7 @@ def test_removing_the_saved_key_falls_back_to_the_env_file(env, client, checked,
     monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-ant-from-the-env-file-0000000000")
     config.reset_settings()
     assert config.get_settings().api_key_source == "env"
-    assert "Remove saved key" not in client.get("/settings").text
+    assert "Remove saved key" not in client.get("/settings/claude").text
     client.post("/settings/claude-key", data={"key": KEY})
     assert config.get_settings().anthropic_api_key == KEY
     assert client.post("/settings/claude-key/remove", follow_redirects=False).status_code == 303
@@ -88,7 +88,7 @@ def test_token_is_created_shown_once_and_revoked(env, client):
     conn = db.connect(env.db_path)
     row = auth.check_api_token(conn, token)
     assert row["name"] == "the wiki" and row["read_only"] == 1
-    page = client.get("/settings").text
+    page = client.get("/settings/connections").text
     assert "the wiki" in page and "read-only" in page and token not in page
     again = client.post("/settings/tokens/create", data={"name": "the wiki"})
     assert again.status_code == 400 and "already exists" in again.text
@@ -121,7 +121,7 @@ def test_names_are_asked_for_not_applied_by_the_app(named):
         assert client.post("/settings/names/add", data={"name": "10.0.0.7"}, headers=VIA,
                            follow_redirects=False).status_code == 303
         assert tls.request_file(named).read_text() == "add archive.example.lan\nadd 10.0.0.7\n"
-        assert "being applied" in client.get("/settings", headers=VIA).text
+        assert "being applied" in client.get("/settings/connections", headers=VIA).text
         for bad in ("https://x.lan", "*.lan", "a b", "dms", "x.lan:8443", "::1"):
             assert client.post("/settings/names/add", data={"name": bad}, headers=VIA).status_code == 400
         refused = client.post("/settings/names/remove", data={"name": "dms.lan"}, headers=VIA)

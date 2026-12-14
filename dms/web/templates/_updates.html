@@ -1,14 +1,10 @@
-{% extends "base.html" %}
-{% block title %}Updates · DMS{% endblock %}
-{% block main_class %}narrow{% endblock %}
-{% block content %}
-<h1>Updates</h1>
+{# The Updates tab of Settings (/settings/updates): status.json's message, Check now (run-now) and the automatic switch (auto). #}
 {% if not updates.available %}
 <div class="notice plain">Version <span class="mono">{{ updates.installed }}</span>. No updater is installed on this machine.</div>
 {% else %}
 {% if updates.pending %}<div class="notice plain" role="status">Asked the updater to check GitHub. Reload this page in a moment.</div>
 {% elif updates.status %}<div class="notice {{ 'ok' if updates.status.state == 'ok' else 'error' if updates.status.state == 'error' else 'plain' }}" role="status">{{ updates.status.message }}</div>{% endif %}
-<div class="card">
+<div class="card" style="max-width:640px">
   <div class="toolbar">
     <div>
       <div class="small muted">Installed</div>
@@ -30,4 +26,3 @@
   (about a minute) and goes back to the old version if the new one does not start.{% if updates.repository %} Releases come from
   <span class="mono">github.com/{{ updates.repository }}</span>.{% endif %}</p>
 {% endif %}
-{% endblock %}

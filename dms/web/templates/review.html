@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Review · DMS{% endblock %}
+{% block win_title %}Review{% endblock %}
 {% block content %}
-<h1>Review</h1>
 {% if not docs %}
 <p class="empty">Nothing needs a look. Documents land here when OCR was unsure of a page and Claude could not read it either, when Claude marked text it could not make out, or when its summary failed validation.</p>
 {% else %}

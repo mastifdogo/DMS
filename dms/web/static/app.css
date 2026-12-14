@@ -381,7 +381,7 @@ tfoot td {
 }
 
 /* ---- The frame: a sidebar and the page, both rounded windows filling the screen. ----
-   <div class="shell"> <aside class="sidebar"><nav>…</nav></aside> <div class="window"><main>…</main></div> </div>
+   <div class="shell"> <aside class="sidebar"><nav>…</nav></aside> <section class="window">…</section> </div>
    Add class "collapsed" to .shell for icons only (names show as title tooltips). */
 .shell {
 	display: grid;
@@ -406,14 +406,108 @@ tfoot td {
 .sidebar {
 	overflow: hidden;
 }
-/* A long page scrolls inside its window, so the sidebar always stays in view. */
+/* The page window fills all the space beside the sidebar (no centred
+   column): a title bar on top, and the page scrolls in .win-body under it,
+   so the bar and the sidebar always stay in view.
+   <section class="window"> <header class="win-bar">…</header> <div class="win-body"><main>…</main></div> </section> */
 .window {
+	display: flex;
+	flex-direction: column;
+	overflow: hidden;
+}
+.window[hidden] {
+	display: none;
+}
+.win-bar {
+	min-height: 2.4rem;
+	box-sizing: border-box;
+	display: flex;
+	align-items: center;
+	gap: 0.4rem;
+	padding: 0.3rem 0.4rem 0.3rem 0.9rem;
+	background: var(--surface);
+	border-bottom: 1px solid var(--border);
+	border-radius: var(--win-radius) var(--win-radius) 0 0;
+	color: var(--muted);
+}
+.win-bar svg {
+	width: 16px;
+	height: 16px;
+}
+/* The section's name; on a record or sub-page, a link back to the section's first page. */
+.win-title {
+	flex: 1;
+	min-width: 0;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+	font-weight: 600;
+	font-size: 0.9rem;
+	color: var(--text);
+}
+.win-title a {
+	color: inherit;
+	text-decoration: none;
+}
+.win-title a:hover {
+	text-decoration: underline;
+}
+.win-body {
+	flex: 1;
+	min-height: 0;
 	overflow: auto;
 }
 .window main {
 	margin: 0;
 	max-width: none;
 	width: 100%;
+}
+/* Something that fills the window edge to edge (an embedded app, a map, a statement). */
+.window main.flush {
+	padding: 0;
+	height: 100%;
+}
+/* A dashboard of tiles: the tiles (cards) are the panels, with no window and no title bar around them. */
+.window.bare {
+	background: none;
+	border-color: transparent;
+}
+.window.bare main {
+	padding: 0 0 1rem;
+}
+
+/* ---- Tabs: Settings' row of pages (and any page with a few views of one thing) ----
+   <nav class="tabs" aria-label="Settings"> <a href="…" aria-current="page">Account</a> … <span class="sep"></span> … </nav>
+   They wrap onto a second line rather than hide, so a phone shows them all. */
+.tabs {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 0.25rem;
+	border-bottom: 1px solid var(--border);
+	margin-bottom: 1.25rem;
+	overflow-x: auto;
+}
+.tabs .sep {
+	width: 1px;
+	margin: 0.5rem 0.35rem;
+	background: var(--border);
+	flex: none;
+}
+.tabs a {
+	padding: 0.5rem 0.9rem;
+	color: var(--muted);
+	border-bottom: 2px solid transparent;
+	margin-bottom: -1px;
+	white-space: nowrap;
+}
+.tabs a:hover {
+	color: var(--text);
+	text-decoration: none;
+}
+.tabs a[aria-current='page'] {
+	color: var(--text);
+	font-weight: 600;
+	border-bottom-color: var(--accent);
 }
 .sidebar nav {
 	display: flex;
@@ -580,6 +674,12 @@ svg.icon {
 	backdrop-filter: blur(calc((1 - var(--win)) * 24px));
 	box-shadow: 0 6px 24px rgb(0 0 0 / 0.16);
 }
+:root[data-wallpaper] .window.bare {
+	background: none;
+	-webkit-backdrop-filter: none;
+	backdrop-filter: none;
+	box-shadow: none;
+}
 
 /* Wallpaper tiles: the visitor's picker on Settings and the admin's
    Wallpapers page. A tile is a button; the chosen or selected one has
@@ -683,7 +783,12 @@ svg.icon {
 		height: auto;
 		padding: 0;
 	}
-	.window {
+	.win-bar,
+	.tabs {
+		display: none !important;
+	}
+	.window,
+	.win-body {
 		border: none;
 		overflow: visible;
 	}
@@ -692,9 +797,3 @@ svg.icon {
 		color: #000;
 	}
 }
-
-/* Send to a connected server (document page) */
-.suggestion { border-bottom: 1px solid var(--border, #ddd); padding: .5rem 0; }
-.suggestion p { margin: 0 0 .4rem; }
-.deliveries { list-style: none; padding: 0; margin: .75rem 0 0; }
-.deliveries li { padding: .35rem 0; }

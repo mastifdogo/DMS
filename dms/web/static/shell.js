@@ -1,5 +1,5 @@
 // The sidebar's two buttons: collapse to icons (remembered in this browser)
-// and, on a phone, open the menu. Plain script, no dependencies.
+// and, on a phone, open the menu; and the window's Close button. Plain script, no dependencies.
 (() => {
 	const shell = document.querySelector('.shell');
 	if (!shell) return;
@@ -16,6 +16,11 @@
 			localStorage.setItem(KEY, on ? '1' : '0');
 		} catch {}
 		sync();
+	});
+	// Closing the page's window leaves the area empty until a sidebar link is opened.
+	shell.querySelector('.win-close')?.addEventListener('click', () => {
+		const win = shell.querySelector('.window');
+		if (win) win.hidden = true;
 	});
 	const menu = shell.querySelector('.menu-toggle');
 	menu?.addEventListener('click', () => {

@@ -1,8 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Upload · DMS{% endblock %}
-{% block main_class %}narrow{% endblock %}
+{% block win_title %}Upload{% endblock %}
 {% block content %}
-<h1>Upload</h1>
 {% if results %}
 <ul class="upload-results">
   {% for name, state, detail in results %}
@@ -14,7 +13,7 @@
   {% endfor %}
 </ul>
 {% endif %}
-<form method="post" action="/upload" enctype="multipart/form-data" class="stack card">
+<form method="post" action="/upload" enctype="multipart/form-data" class="stack card" style="max-width:640px">
   <label>Files ({{ accepted|join(", ") }})
     <input type="file" name="files" multiple required accept="{{ accepted|join(',') }}"></label>
   <label class="inline"><input type="checkbox" name="local_only" value="1">

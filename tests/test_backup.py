@@ -22,7 +22,7 @@ def nas(nfs_root):
 
 def test_nothing_is_set_at_first_and_the_page_says_so(env, client, conn):
     assert not backup.configured(backup.load(conn))
-    page = client.get("/settings").text
+    page = client.get("/settings/backups").text
     assert "Not set up." in page and "NAS folder at /data" not in page
     assert "not set up" in client.get("/status").text
     with pytest.raises(backup.BackupError, match="set up an NFS export under Settings"):
@@ -36,7 +36,7 @@ def test_the_folder_choice_of_earlier_releases_becomes_not_set_up(env, client, c
                                                 "uid": 990, "gid": 990, "keep_days": 30}))
     conn.commit()
     assert not backup.configured(backup.load(conn))
-    assert client.get("/settings").status_code == 200
+    assert client.get("/settings/backups").status_code == 200
     assert client.get("/status").status_code == 200
     assert cli.main(["backup"]) == 3
 
@@ -62,7 +62,7 @@ def test_nightly_backup_goes_to_the_nfs_export(env, client, conn, nas):
     assert answer.status_code == 303
     saved = backup.load(conn)
     assert saved["uid"] == 3000 and saved["keep_days"] == 30
-    assert "127.0.0.1:/mnt/tank/backups/dms/nightly" in client.get("/settings").text
+    assert "127.0.0.1:/mnt/tank/backups/dms/nightly" in client.get("/settings/backups").text
 
     test = client.post("/settings/backups/test", data=FORM)
     assert "is writable" in test.text
@@ -100,7 +100,7 @@ def test_an_unreachable_export_fails_the_backup(env, client, conn, monkeypatch):
     monkeypatch.setenv("NFS_CLIENT_PORT", "9")          # nothing listens there
     monkeypatch.setenv("NFS_CLIENT_RESERVED_PORT", "0")
     assert cli.main(["backup"]) == 1                    # so the updater installs nothing
-    assert "The last backup failed" in client.get("/settings").text
+    assert "The last backup failed" in client.get("/settings/backups").text
 
 
 def test_list_and_fetch_from_the_console(env, conn, nas, capsys):

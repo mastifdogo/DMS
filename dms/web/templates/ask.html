@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block title %}Ask · DMS{% endblock %}
+{% block win_title %}{% if item %}<a href="/ask" title="Back to Ask">Ask</a>{% else %}Ask{% endif %}{% endblock %}
 {% block content %}
-<h1>Ask</h1>
 {% if error %}<div class="notice error" role="alert">{{ error }}</div>{% endif %}
 <form class="ask" method="post" action="/ask" hx-post="/ask" hx-disabled-elt="find button" hx-indicator="find .working">
   <textarea name="question" rows="2" required maxlength="1000" placeholder="What did the water company charge in March?" aria-label="Question" {% if not item %}autofocus{% endif %}>{{ item.question if item else "" }}</textarea>

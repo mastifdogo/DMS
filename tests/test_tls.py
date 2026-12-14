@@ -222,6 +222,6 @@ def test_root_certificate_can_be_downloaded_from_settings(behind_caddy):
         assert answer.status_code == 200 and answer.content == root.read_bytes()
         assert 'filename="dms-root.crt"' in answer.headers["content-disposition"]
         assert b"PRIVATE KEY" not in answer.content
-        page = client.get("/settings", headers=via_caddy("192.168.1.20")).text
+        page = client.get("/settings/connections", headers=via_caddy("192.168.1.20")).text
         assert "Download root certificate" in page and tls.fingerprint(root) in page
         assert "https://dms.lan/api/v1" in page

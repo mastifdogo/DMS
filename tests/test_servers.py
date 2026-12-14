@@ -233,4 +233,4 @@ def test_document_page_suggests_and_sends(env, conn, client, ledger, fake_claude
 
 
 def test_settings_lists_servers(env, conn, client, ledger):
-    assert "Server: Ledger, 5 details per document" in client.get("/settings").text
+    assert "Server: Ledger, 5 details per document" in client.get("/settings/connections").text
