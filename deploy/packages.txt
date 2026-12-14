@@ -13,6 +13,9 @@ ca-certificates
 # The Samba share desktops browse (Settings → Samba share; off until switched on)
 samba
 samba-common-bin
+# vfs_widelinks: the Documents share's folders are links into /data, and
+# Samba refuses to open a share with "wide links" without this module
+samba-vfs-modules
 
 # HTTPS in front of the app: openssl reads certificates. Caddy itself is the
 # Caddy project's package, pinned in deploy/caddy-install.sh (not Debian's).
