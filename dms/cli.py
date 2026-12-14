@@ -324,7 +324,7 @@ def write_motd(settings, data_state: str = "") -> None:
     password_file = Path("/root/dms-admin-password")
     login = (f"admin / the password in {password_file}\n"
              "             (you choose your own at the first login; delete the file afterwards)"
-             if password_file.exists() else "admin / the password you chose   (lost: dms create-admin)")
+             if password_file.exists() else "admin / the password you chose   (lost: dms reset-admin-password)")
     also = ", ".join(names[1:])
     motd = f"""
   DMS
@@ -831,6 +831,11 @@ def main(argv: list[str] | None = None) -> int:
     admin.add_argument("--if-missing", action="store_true", help="do nothing when a login already exists")
     admin.add_argument("--no-force-change", action="store_true", help="don't require a new password at first login")
     admin.set_defaults(func=cmd_create_admin)
+    # The one way back in for a forgotten password, as in every container of
+    # this kind: pct exec <ctid> -- dms reset-admin-password (runs as the service user, like the rest).
+    reset = sub.add_parser("reset-admin-password", help="give the login a new generated password, to be changed at the next sign-in")
+    reset.add_argument("--username", default="admin")
+    reset.set_defaults(func=cmd_create_admin, password_file=None, if_missing=False, no_force_change=False)
 
     token = sub.add_parser("api-token", help="create, list or revoke API tokens for other programs")
     token.add_argument("action", choices=["create", "list", "revoke"])

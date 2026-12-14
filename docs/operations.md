@@ -259,10 +259,12 @@ is new: trust it on each device and in each API client.
 ## Logins and tokens
 
 ```bash
-dms create-admin
+dms reset-admin-password
 ```
 
 resets the password (prints a new one, to be changed at the next login).
+From the Proxmox host, without signing in to the container:
+`pct exec <ctid> -- dms reset-admin-password`.
 
 API tokens, the certificate's names and the Claude API key can also be managed
 under **Settings** in DMS. A name added there is applied by a root unit

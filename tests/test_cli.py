@@ -23,6 +23,16 @@ def test_create_admin_writes_a_private_password_file(env, tmp_path, capsys):
     assert auth.check_login(conn, "admin", password) is not None
 
 
+def test_reset_admin_password_prints_a_new_one_to_be_changed(env, capsys):
+    assert cli.main(["create-admin", "--no-force-change"]) == 0
+    capsys.readouterr()
+    assert cli.main(["reset-admin-password"]) == 0
+    password = capsys.readouterr().out.split("password: ")[1].strip()
+    conn = db.connect(env.db_path)
+    user = auth.check_login(conn, "admin", password)
+    assert user is not None and user["must_change_password"] == 1
+
+
 def test_backup_without_an_export_refuses_with_exit_3(env, capsys):
     # 3 is what the updater turns into "set up an NFS export under Settings → Backups".
     assert cli.main(["backup"]) == 3
