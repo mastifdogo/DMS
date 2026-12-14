@@ -62,11 +62,12 @@ class H(http.server.SimpleHTTPRequestHandler):
             i = int(self.path.rsplit("/", 1)[1]) - 1
             if 0 <= i < len(names):
                 # GitHub sends a download to a signed address on another host.
-                return self.send(302, location=f"http://127.0.0.1:{sys.argv[1]}/objects/{tag}/{names[i]}")
+                return self.send(302, location=f"http://localhost:{sys.argv[1]}/objects/{tag}/{names[i]}")
         return self.send(404)
     def answer(self):
         if self.path.startswith("/api/"): return self.api()
         if self.path.startswith("/objects/"):
+            if self.headers.get("Authorization"): (site / "leaked").write_text(self.path)
             self.path = "/o/r/releases/download/" + self.path[len("/objects/"):]
             return False
         if (site / "private").exists() and self.path.startswith("/o/r/"): return self.send(404)
@@ -329,6 +330,7 @@ run
 [ "$(cat "$s/lib/VERSION")" = "$new" ] && [ "$(state token)" = saved ] || fail "a private repository did not install with the token"
 grep -q "GitHub token saved" "$s/status/status.json" || fail "the status does not say the token was saved"
 [ ! -e "$s/cache/.auth" ] || fail "the header file with the token was left behind"
+[ ! -e "$s/site/leaked" ] || fail "the token was sent on to the download host"
 grep -rqF "$good" "$s/out" "$s/status" && fail "the token appears in the output or the status"
 ok "token saved: kept root-only (0600), private repository installs through the API"
 
