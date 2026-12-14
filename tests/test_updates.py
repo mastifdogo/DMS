@@ -141,3 +141,36 @@ def test_pages_have_a_window_with_the_sections_name(env, client):
         assert f'<span class="win-title">{title}</span>' in text, path
         assert 'class="icon-button win-close"' in text
         assert "<h1>" not in text, path
+
+
+TOKEN = "github_pat_" + "a" * 40
+
+
+def test_a_token_is_handed_to_the_updater_once_and_never_shown(updater, client):
+    assert "No token is saved" in client.get("/settings/updates").text
+    assert client.post("/updates/token", data={"token": f"  {TOKEN}\n"}, follow_redirects=False).status_code == 303
+    req = updates.config_dir(updater) / "github-token"
+    assert req.read_text() == TOKEN + "\n"
+    assert req.stat().st_mode & 0o777 == 0o600
+    page = client.get("/settings/updates").text
+    assert "Handing the token to the updater" in page and TOKEN not in page
+    # The updater moved it and says a token is saved.
+    req.unlink()
+    write_status(updater, token="saved")
+    page = client.get("/settings/updates").text
+    assert "A token is saved" in page and 'name="clear"' in page
+    client.post("/updates/token", data={"clear": "1"})
+    assert req.read_text() == "clear\n"
+
+
+@pytest.mark.parametrize("bad", ["", "short", "github_pat_aaaaaaaaaaaaaaaaaaaaaaaa; reboot", "a" * 300])
+def test_something_that_is_not_a_token_is_not_written(updater, client, bad):
+    r = client.post("/updates/token", data={"token": bad}, follow_redirects=False)
+    assert r.headers["location"].endswith("?token=bad")
+    assert not (updates.config_dir(updater) / "github-token").exists()
+    assert "doesn't look like a GitHub token" in client.get("/settings/updates?token=bad").text
+
+
+def test_without_an_updater_a_token_is_not_written(env, client):
+    client.post("/updates/token", data={"token": TOKEN})
+    assert not updates.config_dir(env).exists()

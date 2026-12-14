@@ -1,10 +1,12 @@
 # /etc/systemd/system/dms-update.path: starts the updater the moment the
-# app writes its request file ("Check now" on the Updates page, or first boot).
+# app writes a request file ("Check now" on the Updates page, or first boot;
+# github-token when a GitHub token is saved there).
 [Unit]
 Description=Run a dms update check when the app asks for one
 
 [Path]
 PathExists=/var/lib/dms/update-config/run-now
+PathExists=/var/lib/dms/update-config/github-token
 Unit=dms-update.service
 
 [Install]

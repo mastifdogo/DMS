@@ -22,6 +22,19 @@
     <noscript><button type="submit">Save</button></noscript>
   </form>
 </div>
+<form method="post" action="/updates/token" class="card" style="max-width:640px">
+  <label for="github_token">GitHub token</label>
+  <p class="small muted">Needed once the repository is private: a fine-grained token with read-only access to Contents of
+    {% if updates.repository %}<span class="mono">{{ updates.repository }}</span>{% else %}this repository{% endif %} only.
+    The updater keeps it where only it can read it; saving one checks for updates with it.
+    {% if updates.token == 'saved' %}<strong>A token is saved.</strong>{% elif updates.token == 'pending' %}Handing the token to the updater…{% else %}No token is saved.{% endif %}</p>
+  {% if request.query_params.get('token') == 'bad' %}<div class="notice error" role="alert">That doesn't look like a GitHub token (github_pat_… or ghp_…). Nothing was saved.</div>{% endif %}
+  <div class="toolbar">
+    <input id="github_token" name="token" type="password" autocomplete="off" spellcheck="false" placeholder="github_pat_…" style="flex:1">
+    <button type="submit">Save token</button>
+    {% if updates.token == 'saved' %}<button type="submit" name="clear" value="1" title="Forget the saved token">Remove</button>{% endif %}
+  </div>
+</form>
 <p class="small muted">An update is checked against the release's checksums, backs up the database to the NAS first, restarts DMS
   (about a minute) and goes back to the old version if the new one does not start.{% if updates.repository %} Releases come from
   <span class="mono">github.com/{{ updates.repository }}</span>.{% endif %}</p>

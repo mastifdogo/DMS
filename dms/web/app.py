@@ -626,6 +626,15 @@ def create_app() -> FastAPI:
             updates.request_check()
         return redirect(request, "/settings/updates")
 
+    @app.post("/updates/token")
+    def update_token(request: Request, token: str = Form(""), clear: str = Form("")):
+        if updates.available():
+            try:
+                updates.save_token("clear" if clear else token)
+            except ValueError:
+                return redirect(request, "/settings/updates?token=bad")
+        return redirect(request, "/settings/updates")
+
     @app.post("/updates/auto")
     def update_auto(request: Request, auto: str = Form("")):
         if updates.available():

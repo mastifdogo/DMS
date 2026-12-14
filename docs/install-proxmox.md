@@ -70,19 +70,26 @@ NAS, that is NFSv4 name mapping: set the same `Domain = …` in
 rebuilt for every release, because a new container installs the newest
 DMS release itself at first boot.
 
+With the repository private, the template has no public link: the
+download needs a GitHub token. Make one at
+<https://github.com/settings/personal-access-tokens/new>: a **fine-grained**
+token, *Only select repositories* → `mastifdogo/DMS`, *Repository permissions* →
+**Contents: Read-only**, nothing else. The same token goes into the
+container afterwards, so it can update itself. Keep it somewhere safe
+(GitHub shows it once).
+
 ```bash
-wget -O /var/lib/vz/template/cache/debian-13-dms_amd64.tar.zst https://github.com/mastifdogo/DMS/releases/download/lxc-template/debian-13-dms_amd64.tar.zst
+read -rs GITHUB_TOKEN && export GITHUB_TOKEN     # paste the token, then Enter
+curl -fsSL -H "Authorization: Bearer $GITHUB_TOKEN" -H "Accept: application/vnd.github.raw" \
+  -o pve-template.sh https://api.github.com/repos/mastifdogo/DMS/contents/deploy/pve-template.sh
+sh pve-template.sh download
 ```
 
-Check it against the checksum on
-<https://github.com/mastifdogo/DMS/releases/tag/lxc-template>:
-
-```bash
-sha256sum /var/lib/vz/template/cache/debian-13-dms_amd64.tar.zst
-```
-
-Or in the Proxmox GUI: local → CT Templates → **Download from URL**, with
-that address and the SHA-256 checksum from the same page.
+It saves `/var/lib/vz/template/cache/debian-13-dms_amd64.tar.zst` after
+checking it against the release's `SHA256SUMS`. (While the repository is
+still public, `wget` of
+`https://github.com/mastifdogo/DMS/releases/download/lxc-template/debian-13-dms_amd64.tar.zst`
+works too.)
 
 ## 5. Create the container
 
@@ -98,6 +105,19 @@ The password asked for is root's, for the console. The template has none.
 A fixed address (`ip=192.168.1.50/24,gw=192.168.1.1`) or a DHCP reservation
 on your router is better than a changing one: the address is in the
 certificate, and other programs are configured with it.
+
+Before its first start, give the container the token, so first boot can
+install the newest release from the private repository (in the same shell,
+or with `GITHUB_TOKEN` set again):
+
+```bash
+sh pve-template.sh token <ctid>
+```
+
+It writes `/etc/dms/github-token` inside the container (root-only). Without
+it the container still starts, and its **Updates** page says to save a
+token there. A token can be saved, replaced or removed on that page at any
+time.
 
 ## 6. Give it the NAS folder, before the first start
 

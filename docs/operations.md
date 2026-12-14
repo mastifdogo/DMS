@@ -51,6 +51,14 @@ Things to know:
   now" and switch "automatic" on or off; a separate root program,
   `/usr/local/sbin/dms-update`, does the rest, and takes the repository
   from `/etc/dms/update-repo`, which only root can change.
+- **A private repository needs a token.** Save a fine-grained GitHub token
+  with *Contents: Read-only* on `mastifdogo/DMS` only under Updates → **GitHub
+  token**. The page hands it to the updater, which keeps it in
+  `/etc/dms/github-token` (root, 0600; the app can't read it back), uses it
+  only with GitHub's API, and checks for updates with it straight away.
+  **Remove** forgets it. From the Proxmox host, `sh pve-template.sh token
+  <ctid>` (install-proxmox.md, step 5) puts one into a container. When it
+  expires, the Updates page says GitHub refused it: save a new one.
 
 When it does not work:
 
