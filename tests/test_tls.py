@@ -175,6 +175,7 @@ def test_caddyfile(env):
         assert int(text.split(timeout + " ")[1].split("s")[0]) >= 300
     # Only addresses: nothing to answer a nameless client as.
     assert "default_sni" not in tls.caddyfile(["192.168.1.50"], env)
+    assert "\t\tprotocols h1 h2\n" in text  # no HTTP/3, so nothing on UDP 443 can stop Caddy
     with pytest.raises(tls.TlsError):
         tls.caddyfile([], env)
 

@@ -703,7 +703,7 @@ def cmd_doctor(args) -> int:
         from . import tls
 
         report("ok" if shutil.which("caddy") else "FAIL", "caddy installed",
-               shutil.which("caddy") or "not found: apt install caddy, then dms upgrade-tls")
+               shutil.which("caddy") or "not found: sh /usr/local/share/dms/caddy-install.sh, then dms upgrade-tls")
         fingerprint = tls.fingerprint(tls.root_file(settings))
         report("ok" if fingerprint else "FAIL", "root certificate (served at /ca.crt)",
                f"SHA-256 {fingerprint}" if fingerprint else f"{tls.root_file(settings)} is missing: run dms upgrade-tls")

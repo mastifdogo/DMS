@@ -164,11 +164,12 @@ net_env="APP_UID=$APP_USER_UID"
 [ -z "$proxy" ] || net_env="\$net_env https_proxy=$proxy HTTPS_PROXY=$proxy"
 if [ -n "$ca_bundle" ]; then
 	cp "$ca_bundle" "\$root/opt/$APP-release/build-ca.crt"
-	net_env="\$net_env PIP_CERT=/opt/$APP-release/build-ca.crt"
+	net_env="\$net_env PIP_CERT=/opt/$APP-release/build-ca.crt CURL_CA_BUNDLE=/opt/$APP-release/build-ca.crt"
 fi
 in_root env \$net_env sh /opt/$APP-release/deploy/install.sh
 if [ "\$made_resolv" = 1 ]; then rm -f "\$root/etc/resolv.conf"; fi
 rm -rf "\$root/opt/$APP-release"
+in_root sh /usr/local/share/$APP/caddy-install.sh --check || { echo "the image does not have the pinned Caddy" >&2; exit 1; }
 
 cat >"\$root/etc/motd" <<'MOTD'
 

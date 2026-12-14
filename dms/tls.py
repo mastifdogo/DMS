@@ -1,4 +1,5 @@
-"""HTTPS. Caddy (from Debian) listens on 80 and 443 and passes requests to the
+"""HTTPS. Caddy (the Caddy project's own package, pinned
+in deploy/caddy-install.sh) listens on 80 and 443 and passes requests to the
 app on 127.0.0.1. Certificates come from Caddy's own certificate authority,
 created in each container at first boot; the owner installs its root on
 their devices.
@@ -118,6 +119,11 @@ def caddyfile(names: list[str], settings: Settings) -> str:
 \tskip_install_trust
 \t# Port 80 is spelled out below instead.
 \tauto_https disable_redirects
+\t# HTTP/1.1 and HTTP/2 only. HTTP/3 needs UDP port 443 as well, and if
+\t# anything else holds that, Caddy does not start at all.
+\tservers {{
+\t\tprotocols h1 h2
+\t}}
 {default_sni}}}
 
 # Plain HTTP: only the root certificate, so a new device can fetch it before
@@ -399,7 +405,7 @@ def need_root() -> None:
         raise TlsError("run this as root")
     if not shutil.which("caddy"):
         raise TlsError("Caddy is not installed. Run the installer again with INSTALL_PACKAGES=1 "
-                       "(or: apt install caddy), then `dms upgrade-tls`")
+                       "(or: sh /usr/local/share/dms/caddy-install.sh), then `dms upgrade-tls`")
 
 
 def current_ips() -> list[str]:

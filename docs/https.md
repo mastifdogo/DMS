@@ -255,9 +255,9 @@ key is one more place to steal it from.
 
 ## If Caddy cannot open ports 80 and 443
 
-Caddy runs as the user `caddy`, not root. Debian's unit gives it the one
+Caddy runs as the user `caddy`, not root. Its systemd unit gives it the one
 permission it needs for ports below 1024 (`AmbientCapabilities=
-CAP_NET_BIND_SERVICE`), and the container must have **nesting** on. If
+CAP_NET_BIND_SERVICE` and `CAP_NET_ADMIN`), and the container must have **nesting** on. If
 `journalctl -u caddy` shows `listen tcp :443: bind: permission denied`:
 
 1. On the Proxmox host, check nesting: `pct config <ctid> | grep features`
@@ -278,3 +278,16 @@ CAP_NET_BIND_SERVICE`), and the container must have **nesting** on. If
 *Tested by the author only outside Proxmox: Caddy from the template, run as
 `caddy` with that single capability, opens both ports. Not tested in a real
 unprivileged container, and step 2 not tested at all.*
+
+## Caddy version, and why HTTP/3 is off
+
+Containers run Caddy 2.11.9 from the Caddy project's own Debian package,
+pinned by version and SHA-256 in `deploy/caddy-install.sh` (Debian's own
+package is still 2.6.2). The installer and every update run that script; it
+does nothing when that version or a newer one is already installed.
+
+Caddy serves HTTP/1.1 and HTTP/2 only (`servers { protocols h1 h2 }` in the
+Caddyfile). HTTP/3 would also need UDP port 443, and when anything else in the
+container holds that port, Caddy refuses to start at all, so nothing answers
+on 443 and clients see "connection refused". `dms tls sync` rewrites the
+Caddyfile each time Caddy starts, so an update fixes older containers.

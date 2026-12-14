@@ -104,6 +104,14 @@ if [ "$want_packages" = 1 ]; then
 	# shellcheck disable=SC2046
 	apt-get install -y -q --no-install-recommends $(grep -v '^#' "$src/deploy/packages.txt")
 fi
+# Caddy: the Caddy project's own package, pinned by version and checksum
+# (deploy/caddy-install.sh), not Debian's much older one. An install that has
+# a Caddy already keeps it if the download fails, and is upgraded next time.
+if ! sh "$src/deploy/caddy-install.sh"; then
+	command -v caddy >/dev/null || die "Caddy could not be installed (deploy/caddy-install.sh)"
+	log "WARNING: Caddy was not upgraded; the installed one is kept"
+fi
+install -D -m 0755 "$src/deploy/caddy-install.sh" /usr/local/share/$APP/caddy-install.sh
 for tool in python3 tesseract ocrmypdf pdftoppm pdftotext gs sqlite3 caddy openssl smbd smbpasswd pdbedit; do
 	command -v "$tool" >/dev/null || die "$tool is not installed (run with INSTALL_PACKAGES=1, or see deploy/packages.txt)"
 done
@@ -220,6 +228,9 @@ if [ -f "$CONF_DIR/provisioned" ]; then
 	if [ -d /run/systemd/system ]; then
 		systemctl restart dms-web dms-worker
 		if [ "$migrated" = yes ]; then systemctl restart caddy.service; "/usr/local/bin/$APP" motd >/dev/null 2>&1 || true; fi
+		# A Caddy that had stopped (it could not open a port, say) starts with
+		# the new configuration.
+		systemctl is-active --quiet caddy.service || systemctl restart caddy.service || log "WARNING: Caddy did not start: journalctl -u caddy"
 		# Newly installed timers and the updater's trigger start without a reboot.
 		systemctl start dms-backup.timer dms-update.timer dms-update.path dms-tls.path dms-smb.path || true
 		log "upgraded and restarted. Check with: dms doctor"

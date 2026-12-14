@@ -14,8 +14,8 @@ ca-certificates
 samba
 samba-common-bin
 
-# HTTPS in front of the app, with its own certificate authority
-caddy
+# HTTPS in front of the app: openssl reads certificates. Caddy itself is the
+# Caddy project's package, pinned in deploy/caddy-install.sh (not Debian's).
 openssl
 
 # OCR
