@@ -36,6 +36,7 @@ class FakeNfs:
         self.minor = minor
         self.secure = secure
         self.uids: list[int] = []
+        self.read_only: set[str] = set()  # folders (server paths) where creating anything is refused
         self.sessions = {"created": 0, "destroyed": 0}
         self.ports: list[int] = []
         self._handles: dict[bytes, str] = {}
@@ -108,7 +109,7 @@ class FakeNfs:
 
     def _fattr(self, w: XdrWriter, want: set[int], p: str) -> None:
         st = os.stat(p)
-        have = [a for a in (1, 4, 19, 42, 53) if a in want]
+        have = [a for a in (1, 4, 19, 33, 36, 37, 42, 53) if a in want]
         words = [0, 0]
         for a in have:
             words[a >> 5] |= 1 << (a & 31)
@@ -121,6 +122,12 @@ class FakeNfs:
                 v.u64(st.st_size)
             elif a == 19:
                 v.opaque(self._fh(p))
+            elif a == 33:
+                v.u32(st.st_mode & 0o7777)
+            elif a == 36:
+                v.string(str(st.st_uid))
+            elif a == 37:
+                v.string(str(st.st_gid))
             elif a == 42:
                 v.u64(400_000_000_000)
             elif a == 53:
@@ -262,6 +269,8 @@ class FakeNfs:
                 raise _NfsErr(10007)
             p = os.path.join(need(), r.string())
             self._skip_attrs(r)
+            if os.path.dirname(p) in self.read_only:
+                raise _NfsErr(13)
             os.mkdir(p)
             state["cur"] = p
             self._cinfo(body).u32(0)
@@ -278,6 +287,8 @@ class FakeNfs:
                 if r.u32() != 0:
                     raise _NfsErr(10004)  # CLAIM_NULL with create
                 p = os.path.join(need(), r.string())
+                if os.path.dirname(p) in self.read_only:
+                    raise _NfsErr(13)
                 with open(p, "ab") as f:
                     if size == 0:
                         f.truncate(0)

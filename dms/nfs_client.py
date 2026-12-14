@@ -345,9 +345,11 @@ OP_RENAME, OP_SAVEFH, OP_WRITE, OP_EXCHANGE_ID, OP_CREATE_SESSION = 29, 32, 38, 
 OP_DESTROY_SESSION, OP_SEQUENCE, OP_DESTROY_CLIENTID, OP_RECLAIM_COMPLETE = 44, 53, 57, 58
 
 A_TYPE, A_SIZE, A_FILEHANDLE, A_MODE, A_SPACE_AVAIL, A_TIME_MODIFY = 1, 4, 19, 33, 42, 53
+A_OWNER, A_OWNER_GROUP = 36, 37
 ENTRY_ATTRS = [A_TYPE, A_SIZE, A_TIME_MODIFY]
 
 ERR_NOENT, ERR_EXIST, ERR_DELAY, ERR_GRACE = 2, 17, 10008, 10013
+ERR_ACCESS = 13
 ERR_MINOR_VERS_MISMATCH, ERR_COMPLETE_ALREADY = 10021, 10054
 
 NFS4ERR = {
@@ -430,7 +432,11 @@ def _read_fattr(r: XdrReader) -> dict:
         elif a == A_FILEHANDLE:
             out["fh"] = v.opaque()
         elif a == A_MODE:
-            v.u32()
+            out["mode"] = v.u32() & 0o7777
+        elif a == A_OWNER:
+            out["owner"] = v.string()
+        elif a == A_OWNER_GROUP:
+            out["group"] = v.string()
         elif a == A_SPACE_AVAIL:
             out["avail"] = v.u64()
         elif a == A_TIME_MODIFY:
@@ -696,6 +702,19 @@ class NfsClient:
             a = _read_fattr(res.next(OP_GETATTR))
             return Entry("", fh, a["type"], a["size"], a["mtime"])
         return self._run([_putfh(fh), _getattr(ENTRY_ATTRS)], "reading attributes", read)
+
+    def ownership(self, fh: bytes) -> tuple[str, str, int] | None:
+        """(owner, group, mode) of a file or folder, as the server reports them; None if it won't say."""
+        def read(res: _Results) -> tuple[str, str, int] | None:
+            res.next(OP_PUTFH)
+            a = _read_fattr(res.next(OP_GETATTR))
+            if "mode" not in a:
+                return None
+            return a.get("owner", "?"), a.get("group", "?"), a["mode"]
+        try:
+            return self._run([_putfh(fh), _getattr([A_MODE, A_OWNER, A_OWNER_GROUP])], "reading the owner", read)
+        except NfsError:
+            return None
 
     def lookup(self, dir: bytes, name: str) -> Entry | None:
         """The entry name in dir, or None if there's none."""
@@ -1039,19 +1058,74 @@ def _connect(t: Target) -> NfsClient:
     return NfsClient.connect(t.server, t.export, t.uid, t.gid)
 
 
+def _id(s: str) -> int | None:
+    """A numeric owner as the server sends it ("1000" or "1000@domain"); None for a name."""
+    m = re.match(r"^(\d+)(@.*)?$", s)
+    return int(m.group(1)) if m else None
+
+
+def access_hint(c: NfsClient, t: Target, app: str = "The app") -> str:
+    """After NFS4ERR_ACCESS: who owns the deepest folder of the target that exists, and what to change."""
+    fh, where = c.root, t.export
+    for part in [p for p in t.directory.split("/") if p]:
+        e = c.lookup(fh, part)
+        if e is None or not e.is_dir:
+            break
+        fh, where = e.fh, f"{where.rstrip('/')}/{part}"
+    info = c.ownership(fh)
+    sends = f"uid {t.uid}, gid {t.gid}"
+    if info is None:
+        return (f". {app} writes as {sends}: on the NAS, set the export's Mapall User and Mapall Group to a user "
+                f"that can write to {where}, or set {app}'s uid/gid to its owner's.")
+    owner, group, mode = info
+    uid, gid = _id(owner), _id(group)
+    if uid == t.uid:
+        allowed = bool(mode & 0o200)
+    elif gid == t.gid:
+        allowed = bool(mode & 0o020)
+    elif uid is None or gid is None:
+        allowed = None  # names: can't tell which class applies
+    else:
+        allowed = bool(mode & 0o002)
+    said = f"{where} belongs to {owner}:{group} (mode {mode:o}) and {app} writes as {sends}"
+    if allowed:
+        return (f". {said}, which those permissions allow, so the NAS is changing or refusing the user: "
+                "check the export's Maproot/Mapall settings and the dataset's ACL.")
+    if uid == 0 or owner.split("@")[0] == "root":
+        return (f". {said}. The folder belongs to root, which NFS clients don't get to be: on the NAS give "
+                f"the dataset an ordinary owner with write permission (TrueNAS: Datasets > Permissions > Edit), "
+                f"set the export's Mapall User and Group to that user, and set {app}'s NFS uid/gid to its ids.")
+    fix_ids = f"{uid}/{gid}" if uid is not None and gid is not None else "the owner's"
+    return (f". {said}. On the NAS, set the export's Mapall User and Mapall Group to {owner} and {group} "
+            f"(TrueNAS: Shares > NFS > edit > Advanced Options), or set {app}'s NFS uid/gid to {fix_ids}.")
+
+
+def _explain_access(c: NfsClient, t: Target, e: NfsStatusError, app: str) -> NfsError:
+    if e.status != ERR_ACCESS:
+        return e
+    try:
+        hint = access_hint(c, t, app)
+    except NfsError:
+        return e
+    return NfsError(str(e) + hint)
+
+
 def test_target(t: Target, app: str = "The app") -> tuple[bool, str, int | None]:
     """Settings' "Test": writes and deletes a small file. (ok, message for a person, free bytes)."""
     try:
         with _connect(t) as c:
-            d = c.mkdirp(t.directory)
-            with tempfile.NamedTemporaryFile("wb", delete=False) as f:
-                f.write(b"ok")
-                probe = f.name
             try:
-                c.upload(d, ".nfs-write-test", probe)
-                c.remove(d, ".nfs-write-test")
-            finally:
-                os.unlink(probe)
+                d = c.mkdirp(t.directory)
+                with tempfile.NamedTemporaryFile("wb", delete=False) as f:
+                    f.write(b"ok")
+                    probe = f.name
+                try:
+                    c.upload(d, ".nfs-write-test", probe)
+                    c.remove(d, ".nfs-write-test")
+                finally:
+                    os.unlink(probe)
+            except NfsStatusError as e:
+                raise _explain_access(c, t, e, app) from None
             try:
                 free = c.free_bytes(d)
             except NfsError:
@@ -1114,7 +1188,7 @@ def _items_folders(items: list[tuple[str, str]]) -> list[str]:
 
 
 def save_backup(t: Target, folder: str, items: list[tuple[str, str]], prefixes: Iterable[str] | None = None,
-                now: float | None = None) -> str:
+                now: float | None = None, app: str = "The app") -> str:
     """Puts a backup folder on the export and removes backups older than keep_days.
 
     items: (local path, path inside the folder with / between parts). The files go into
@@ -1129,10 +1203,13 @@ def save_backup(t: Target, folder: str, items: list[tuple[str, str]], prefixes: 
             raise NfsError(f"NFS: {rel} is not a usable file name")
     now = time.time() if now is None else now
     with _connect(t) as c:
-        d = c.mkdirp(t.directory)
-        tmp = f".{folder}.tmp"
-        c.remove_tree(d, tmp)
-        dirs = {"": c.mkdir(d, tmp)}
+        try:
+            d = c.mkdirp(t.directory)
+            tmp = f".{folder}.tmp"
+            c.remove_tree(d, tmp)
+            dirs = {"": c.mkdir(d, tmp)}
+        except NfsStatusError as e:
+            raise _explain_access(c, t, e, app) from None
         for sub in _items_folders(items):
             parent, _, leaf = sub.rpartition("/")
             dirs[sub] = c.mkdir(dirs[parent], leaf)

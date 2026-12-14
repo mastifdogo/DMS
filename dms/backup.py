@@ -150,7 +150,7 @@ def _run(settings: Settings, cfg: dict) -> str:
     t = target(cfg)
     local = _snapshot(settings, f"{PREFIX}-nfs-upload.db")
     try:
-        return nfs.save_backup(t, nfs.backup_folder_name(PREFIX), [(str(local), FILE_IN_FOLDER)], prefixes=[PREFIX])
+        return nfs.save_backup(t, nfs.backup_folder_name(PREFIX), [(str(local), FILE_IN_FOLDER)], prefixes=[PREFIX], app="DMS")
     except nfs.NfsError as exc:
         raise BackupError(f"the backup to {nfs.label(t)} failed: {exc}") from exc
     finally:

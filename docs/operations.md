@@ -129,6 +129,16 @@ included, must change its address to `https://<name>` and be given the root
     dataset, **Allow non-root mount** off (DMS connects from a reserved
     port), and periodic snapshots of the dataset. NFS has no password, so
     only the admin can change this.
+  - When **Test** fails, its message says which step: "refused the
+    connection" (NFS service off, or a firewall), "doesn't offer NFS 4.2"
+    (turn on NFSv4), "no export" (path or allowed hosts), "not permitted"
+    (allowed hosts, or the reserved port). **"permission denied"** means
+    the connection worked but the ids DMS sends (990 unless you changed them)
+    can't write to the folder: the message names the folder's owner, group
+    and mode. Set the export's Mapall User and Group to that owner (TrueNAS:
+    Shares → NFS → edit → Advanced Options), or put the owner's ids in the
+    form. A dataset owned by root needs an ordinary owner first; don't map
+    to root.
   - **Show backups** lists the newest; **Download** gives you one's database.
     On the console: `dms backup --list` and `dms backup --fetch <name>`.
 - **Documents:** originals and searchable PDFs are on the NAS already; back

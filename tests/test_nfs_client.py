@@ -144,6 +144,26 @@ def test_save_backup_renames_and_prunes(make):
         nfs.save_backup(t, folder, [(str(work / "doc.pdf"), "../x")])
 
 
+def test_permission_denied_says_who_owns_the_folder(make, tmp_path):
+    exp, work, srv, t = make()
+    nightly = exp / "dms" / "nightly"
+    nightly.mkdir(parents=True)
+    os.chmod(nightly, 0o755)
+    srv.read_only.add(str(nightly))
+    if os.geteuid() == 0:
+        os.chown(nightly, 1234, 1234)
+    st = os.stat(nightly)
+    ok, message, _ = nfs.test_target(t, app="DMS")
+    assert not ok
+    assert "permission denied" in message
+    assert f"/mnt/tank/backups/dms/nightly belongs to {st.st_uid}:{st.st_gid} (mode 755)" in message
+    assert "DMS writes as uid 3000, gid 3001" in message
+    assert f"Mapall User and Mapall Group to {st.st_uid} and {st.st_gid}" in message
+    (work / "a").write_bytes(b"a")
+    with pytest.raises(nfs.NfsError, match=r"creating \.dms-.*permission denied.*Mapall"):
+        nfs.save_backup(t, nfs.backup_folder_name("dms"), [(str(work / "a"), "a")], app="DMS")
+
+
 def test_a_server_without_nfs_42(make):
     _, _, _, t = make(minor=1)
     ok, message, _ = nfs.test_target(t)
