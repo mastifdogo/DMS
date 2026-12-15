@@ -238,7 +238,7 @@
   <h2>Samba share</h2>
   <p class="small muted">Lets desktops on your network browse every document as files, in a folder for each tag and a
     subfolder for each subtag (<code>finance/taxes</code> is Finance › Taxes). Documents are named by date, correspondent
-    and title. The documents can't be changed from a desktop. The Import folder takes in whatever is dropped into it,
+    and title. The documents can't be changed from a desktop. Import is a share of its own, next to Documents: whatever is dropped into it is taken in
     the same way as an upload.</p>
   {% if smst.pending %}<div class="notice plain" role="status">The change is being applied. Reload this page in a few seconds.</div>
   {% elif smst.result and not smst.result.ok %}<div class="notice error" role="alert">Last change: {{ smst.result.message }}</div>{% endif %}
@@ -247,7 +247,7 @@
   <dl>
     <dt>Windows</dt><dd><code>\\{{ smst.host }}\Documents</code>{% if sm.import_enabled %} and <code>\\{{ smst.host }}\Import</code>{% endif %}</dd>
     <dt>Mac</dt><dd><code>smb://{{ smst.host }}/Documents</code>{% if sm.import_enabled %} and <code>smb://{{ smst.host }}/Import</code>{% endif %}</dd>
-    <dt>Linux</dt><dd><code>smb://{{ smst.host }}/Documents</code></dd>
+    <dt>Linux</dt><dd><code>smb://{{ smst.host }}/Documents</code>{% if sm.import_enabled %} and <code>smb://{{ smst.host }}/Import</code>{% endif %}</dd>
   </dl>
   {% if smst.view %}<p class="small muted">{{ smst.view.documents }} document{{ "" if smst.view.documents == 1 else "s" }} in the share{% if smst.view.links != smst.view.documents %}, in {{ smst.view.links }} places across the tags{% endif %}.</p>{% endif %}
   {% elif sm.enabled and not smst.pending %}<p><span class="badge warn">Not running</span> Save again, or see <code>journalctl -u dms-smb -u smbd</code> on the console.</p>
