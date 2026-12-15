@@ -21,7 +21,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 import json
 
-from .. import __version__, ask, auth, backup, claude_key, claude_steps, db, index, ingest, jobs, markup, review, servers, smb, spend, storage, tls, updates
+from .. import __version__, ask, auth, backup, claude_key, claude_steps, db, immich, index, ingest, jobs, markup, review, servers, smb, spend, storage, tls, updates
 from . import api, files, uploads
 from ..config import get_settings
 
@@ -86,6 +86,7 @@ def settings_tabs(settings) -> dict[str, tuple[str, str]]:
     tabs["claude"] = ("Claude", "The Claude API key, and what is set on the console")
     tabs["connections"] = ("Connections", "Names in the certificate, and API tokens for other programs")
     tabs["samba"] = ("Samba", "The Samba share desktops browse")
+    tabs["immich"] = ("Immich", "Send photos to Immich")
     tabs["backups"] = ("Backups", "Backups to an NFS export on the NAS")
     tabs["updates"] = ("Updates", "New releases from GitHub")
     return tabs
@@ -447,6 +448,8 @@ def create_app() -> FastAPI:
                           backup_form=extra.pop("backup_form", None) or backup.load(conn),
                           backup_last=backup.last(conn),
                           smb_form=extra.pop("smb_form", None) or smb.load(conn),
+                          immich=immich.load(conn, settings) if tab == "immich" else None,
+                          immich_counts=immich.counts(conn) if tab == "immich" else None,
                           smb_state={"available": smb.requests_available(settings), "pending": smb.pending(settings),
                                      "result": smb.last_result(settings), "view": smb.view_state(conn),
                                      "host": (request.headers.get("host") or "").split(":")[0] or "dms"},
@@ -488,6 +491,50 @@ def create_app() -> FastAPI:
     def claude_key_remove(request: Request):
         claude_key.remove()
         return settings_done(request, "The saved Claude API key was removed.", "claude")
+
+    # Immich: where photos go, and whether each new one is sent. The key arrives
+    # in the form body, goes to one file beside the database and is not shown again.
+    @app.post("/settings/immich")
+    def immich_save(request: Request, url: str = Form(""), key: str = Form(""), send_new: str = Form(""),
+                    conn=Depends(get_conn)):
+        settings = get_settings()
+        try:
+            clean = immich.clean_url(url) if url.strip() else ""
+            new_key = immich.clean_key(key) if key.strip() else ""
+        except immich.InvalidSetting as exc:
+            return settings_view(request, conn, "immich", status_code=400, immich_error=str(exc))
+        use_key = new_key or immich.read_key(settings)
+        if send_new == "on" and not (clean and use_key):
+            return settings_view(request, conn, "immich", status_code=400,
+                                 immich_error="Enter Immich's address and an API key before switching on sending new photos.")
+        verdict = immich.check(clean, use_key) if clean and use_key else ""
+        if new_key and verdict and verdict != "ok" and "refused the API key" in verdict:
+            return settings_view(request, conn, "immich", status_code=400, immich_error=verdict + " Nothing was saved.")
+        if new_key:
+            immich.save_key(new_key, settings)
+        immich.save_settings(conn, clean, send_new == "on")
+        if not verdict:
+            message = "Saved."
+        elif verdict == "ok":
+            message = "Saved. Immich accepted the key." + (" New photos are sent from now on." if send_new == "on" else "")
+        else:
+            message = f"Saved, but the check failed: {verdict}"
+        return settings_done(request, message, "immich")
+
+    @app.post("/settings/immich/key/remove")
+    def immich_key_remove(request: Request, conn=Depends(get_conn)):
+        immich.remove_key()
+        db.kv_set(conn, "immich_send_new", "0")
+        return settings_done(request, "The Immich API key was removed, and sending new photos is off.", "immich")
+
+    @app.post("/settings/immich/send-existing")
+    def immich_send_existing(request: Request, conn=Depends(get_conn)):
+        if not immich.load(conn)["ready"]:
+            return settings_view(request, conn, "immich", status_code=400,
+                                 immich_error="Enter Immich's address and an API key first.")
+        queued = immich.queue_existing(conn)
+        return settings_done(request, f"{queued} photo{'' if queued == 1 else 's'} queued for Immich. They go one at a time; this page shows how far it is."
+                             if queued else "Every photo has been sent already.", "immich")
 
     # API tokens for other programs.
     @app.post("/settings/tokens/create")

@@ -215,6 +215,30 @@ chowned to 100990. If something is wrong: `journalctl -u dms-smb -u smbd`, and
 `smbpasswd dms` (the Samba account is always `dms`; the login name you chose
 is mapped to it).
 
+## Sending photos to Immich
+
+DMS can send the photos it takes in (JPEG, PNG, TIFF and HEIC originals;
+never PDFs) to your Immich photo library as well: **Settings → Immich**.
+
+1. In Immich, open Account Settings → API Keys and make a key with the
+   `asset.upload` permission (and `user.read`, which the check below uses).
+2. In DMS, enter Immich's address (e.g. `http://immich.lan:2283`, the same
+   one its web page uses) and the key, tick **Send each new photo to
+   Immich** if you want that, then **Save**. DMS checks the key with Immich
+   and refuses one Immich refuses.
+3. **Send existing photos** queues every photo already in DMS that isn't in
+   Immich yet, and tries failed ones again. The card shows how many are
+   waiting, sent and failed.
+
+The worker uploads them one at a time from the originals on the NAS. DMS
+keeps its own copy; Immich gets one too. A photo Immich already has counts
+as sent. Immich takes each photo's date from the photo itself. A key Immich
+refuses stops that photo at once ("Failed" on the card); an unreachable
+Immich or a server error is tried again, up to five times. The key is kept
+like the Claude key: one file beside the database, never shown again, not in
+the database, its backups or on the NAS. Documents tagged `local_only` are
+sent too, since Immich is your own server.
+
 ## Restoring into a new container
 
 1. Create the container as in [install-proxmox.md](install-proxmox.md), with
