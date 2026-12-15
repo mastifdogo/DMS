@@ -21,7 +21,7 @@ from uvicorn.middleware.proxy_headers import ProxyHeadersMiddleware
 
 import json
 
-from .. import __version__, ask, auth, backup, claude_key, claude_steps, db, index, ingest, jobs, markup, review, servers, smb, spend, storage, tls, updates
+from .. import __version__, ask, auth, backup, claude_key, claude_steps, db, immich, index, ingest, jobs, markup, review, servers, smb, spend, storage, tls, updates
 from . import api, files, uploads
 from ..config import get_settings
 
@@ -86,6 +86,7 @@ def settings_tabs(settings) -> dict[str, tuple[str, str]]:
     tabs["claude"] = ("Claude", "The Claude API key, and what is set on the console")
     tabs["connections"] = ("Connections", "Names in the certificate, and API tokens for other programs")
     tabs["samba"] = ("Samba", "The Samba share desktops browse")
+    tabs["immich"] = ("Immich", "Send uploaded pictures to an Immich server")
     tabs["backups"] = ("Backups", "Backups to an NFS export on the NAS")
     tabs["updates"] = ("Updates", "New releases from GitHub")
     return tabs
@@ -450,10 +451,17 @@ def create_app() -> FastAPI:
                           smb_state={"available": smb.requests_available(settings), "pending": smb.pending(settings),
                                      "result": smb.last_result(settings), "view": smb.view_state(conn),
                                      "host": (request.headers.get("host") or "").split(":")[0] or "dms"},
+                          **(immich_view(conn, settings, extra.pop("immich_form", None)) if tab == "immich" else {}),
                           **extra)
         # The page can carry a token that is shown once: never keep a copy.
         response.headers["Cache-Control"] = "no-store"
         return response
+
+    def immich_view(conn, settings, form: dict | None) -> dict:
+        cfg = immich.load(conn)
+        return {"immich_form": form or cfg, "immich_key_saved": bool(immich.read_key(settings)),
+                "immich_counts": immich.counts(conn), "immich_backlog": immich.backlog(conn, cfg),
+                "immich_error": immich.last_error(conn)}
 
     def settings_done(request: Request, message: str, tab: str) -> Response:
         request.session["flash"] = message
@@ -600,6 +608,58 @@ def create_app() -> FastAPI:
         message = ("The Samba share is being switched on. Reload this page in a few seconds; the folders are filled "
                    "within a minute." if cfg["enabled"] else "The Samba share is being switched off.")
         return settings_done(request, message, "samba")
+
+    # Immich: where uploaded pictures are sent as well. The API key is kept
+    # like the Claude key (a file beside the database), never shown again.
+    @app.post("/settings/immich")
+    def immich_save(request: Request, enabled: str = Form(""), url: str = Form(""), key: str = Form(""),
+                    include_local_only: str = Form(""), verify_tls: str = Form(""), test: str = Form(""),
+                    conn=Depends(get_conn)):
+        settings = get_settings()
+        saved_key = immich.read_key(settings)
+        cfg, key, errors = immich.from_form(enabled, url, key, include_local_only, verify_tls, bool(saved_key))
+        if test and not errors and not cfg["url"]:
+            errors["url"] = "is needed"
+        if test and not errors and not (key or saved_key):
+            errors["key"] = "is needed"
+        if errors:
+            return settings_view(request, conn, "immich", status_code=400, immich_form=cfg, immich_errors=errors)
+        if test:
+            try:
+                message = immich.check(cfg, key or saved_key)
+            except immich.ImmichError as exc:
+                return settings_view(request, conn, "immich", status_code=502, immich_form=cfg,
+                                     immich_test={"ok": False, "message": str(exc)})
+            return settings_view(request, conn, "immich", immich_form=cfg, immich_test={"ok": True, "message": message})
+        if key:
+            immich.save_key(key, settings)
+        immich.save(conn, cfg)
+        if cfg["enabled"]:
+            message = ("Saved. Pictures uploaded from now on are also sent to Immich at " + cfg["url"] + ".")
+        else:
+            message = "Saved. Pictures are not sent to Immich."
+        return settings_done(request, message, "immich")
+
+    @app.post("/settings/immich/remove-key")
+    def immich_remove_key(request: Request, conn=Depends(get_conn)):
+        immich.remove_key(get_settings())
+        cfg = immich.load(conn)
+        if cfg["enabled"]:
+            immich.save(conn, {**cfg, "enabled": False})
+        return settings_done(request, "The Immich API key was removed and sending to Immich is off.", "immich")
+
+    @app.post("/settings/immich/backlog")
+    def immich_backlog(request: Request, conn=Depends(get_conn)):
+        if not immich.active(conn, get_settings()):
+            return settings_done(request, "Set up and switch on Immich first.", "immich")
+        count = immich.queue_backlog(conn)
+        return settings_done(request, f"{count} picture{'' if count == 1 else 's'} queued for Immich."
+                             " They are sent one by one in the background.", "immich")
+
+    @app.post("/settings/immich/retry")
+    def immich_retry(request: Request, conn=Depends(get_conn)):
+        count = immich.retry_failed(conn)
+        return settings_done(request, f"{count} picture{'' if count == 1 else 's'} queued again for Immich.", "immich")
 
     @app.get("/settings/root-certificate")
     def root_certificate(request: Request):

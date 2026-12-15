@@ -13,7 +13,7 @@ import sqlite3
 import threading
 import time
 
-from . import batch, claude, claude_steps, db, ingest, jobs, pipeline, servers, sidecar, smb, storage
+from . import batch, claude, claude_steps, db, immich, ingest, jobs, pipeline, servers, sidecar, smb, storage
 from .config import Settings, get_settings
 from .extract import ExtractError
 
@@ -21,8 +21,30 @@ log = logging.getLogger("dms.worker")
 BATCH_POLL_SECONDS = 60
 
 
+def run_immich_job(conn: sqlite3.Connection, job: sqlite3.Row, payload: dict, settings: Settings) -> None:
+    """Send one picture to Immich. Its failures touch only the picture's
+    Immich state, never the document's own status."""
+    document_id = payload["immich_document_id"]
+    try:
+        immich.push(conn, document_id, settings)
+        jobs.finish(conn, job["id"])
+    except storage.StorageUnavailable as exc:
+        jobs.postpone(conn, job, 60, f"NAS unavailable: {exc}")
+    except Exception as exc:
+        retry = isinstance(exc, immich.ImmichError) and exc.retry
+        if not isinstance(exc, immich.ImmichError):
+            log.exception("job %s failed", job["id"])
+        else:
+            log.warning("job %s: %s", job["id"], exc)
+        again = jobs.fail(conn, job, str(exc), final=not retry)
+        immich.note_error(conn, document_id, str(exc), final=not again)
+
+
 def run_job(conn: sqlite3.Connection, job: sqlite3.Row, settings: Settings) -> None:
     payload = json.loads(job["payload"] or "{}")
+    if job["kind"] == immich.JOB_KIND:
+        run_immich_job(conn, job, payload, settings)
+        return
     document_id = payload.get("document_id")
     try:
         if job["kind"] == "process":

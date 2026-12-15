@@ -11,7 +11,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, date
 from pathlib import Path
 
-from . import jobs, storage
+from . import immich, jobs, storage
 from .config import Settings, get_settings
 from .db import now
 
@@ -211,6 +211,8 @@ def ingest_file(
         if local_only:
             set_tags(conn, document_id, [LOCAL_ONLY])
         jobs.enqueue(conn, "process", {"document_id": document_id, **(job_payload or {})})
+        # A picture also goes to Immich, when that is set up (Settings → Immich).
+        immich.on_ingest(conn, document_id, MEDIA_TYPES[suffix], settings)
         conn.execute("COMMIT")
     except Exception:
         conn.execute("ROLLBACK")

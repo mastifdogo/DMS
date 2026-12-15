@@ -17,6 +17,8 @@ certificate once on each device ([docs/https.md](docs/https.md)).
   drop new documents into, the sidecar file
   kept next to each document on the NAS, restore:
   [docs/operations.md](docs/operations.md)
+- Sending uploaded pictures to an Immich server on the network (Settings →
+  Immich): [docs/operations.md](docs/operations.md#pictures-to-immich)
 - The API, for the wiki and other programs: [docs/api.md](docs/api.md)
 
 **What has been tested and what has not.** The template is built and checked

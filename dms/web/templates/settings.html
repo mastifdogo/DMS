@@ -274,5 +274,60 @@
   </form>
 </div>
 {% endif %}
+{% if tab == "immich" %}
+{% set im = immich_form %}
+{% set imerr = immich_errors or {} %}
+{% set imc = immich_counts %}
+<div class="card" id="immich" style="max-width:640px">
+  <h2>Immich</h2>
+  <p class="small muted">Sends every picture DMS takes in (an upload, the Import share or the consume folder) to an Immich
+    server on your network as well. Only pictures go (JPEG, PNG, TIFF, HEIC); PDFs stay in DMS. The original file is sent
+    unchanged, so Immich reads its date and place itself. DMS keeps its own copy and reads it as before.</p>
+  {% if immich_test %}<div class="notice {{ 'ok' if immich_test.ok else 'error' }}" role="{{ 'status' if immich_test.ok else 'alert' }}">{{ immich_test.message }}</div>{% endif %}
+  {% if imerr %}<div class="notice error" role="alert">Nothing was saved: check the fields marked below.</div>
+  {% elif imc.failed %}<div class="notice error" role="alert">{{ imc.failed }} picture{{ "" if imc.failed == 1 else "s" }} could not be sent{% if immich_error %}: {{ immich_error }}{% endif %}</div>
+  {% elif imc.queued and immich_error %}<div class="notice warn" role="status">Trying again: {{ immich_error }}</div>{% endif %}
+  {% if im.enabled and im.url and immich_key_saved %}
+  <p><span class="badge ok">On</span> New pictures go to <code>{{ im.url }}</code>.</p>
+  {% else %}<p><span class="badge">Off</span></p>{% endif %}
+  <form class="stack" method="post" action="/settings/immich" autocomplete="off">
+    <label class="inline"><input type="checkbox" name="enabled" value="on" {% if im.enabled %}checked{% endif %}> Send pictures to Immich</label>
+    <label>Immich address <input name="url" value="{{ im.url }}" placeholder="http://192.168.1.20:2283" spellcheck="false" autocapitalize="none" {% if imerr.url %}aria-invalid="true"{% endif %}></label>
+    <label>{{ "Replace the API key" if immich_key_saved else "API key" }} <input name="key" type="password" autocomplete="off" spellcheck="false"
+      placeholder="{{ 'leave empty to keep it' if immich_key_saved else 'from Immich: Account Settings → API Keys' }}" {% if imerr.key %}aria-invalid="true"{% endif %}></label>
+    <label class="inline"><input type="checkbox" name="include_local_only" value="on" {% if im.include_local_only %}checked{% endif %}> Include pictures tagged <code>local_only</code> (that tag only keeps them from Claude)</label>
+    <label class="inline"><input type="checkbox" name="verify_tls" value="on" {% if im.verify_tls %}checked{% endif %}> Check Immich's certificate (untick for a self-signed one; plain http:// has none)</label>
+    {% set imlabels = {"url": "Immich address", "key": "API key"} %}
+    {% for field, problem in imerr.items() %}<p class="small" role="alert"><strong>{{ imlabels[field] }}</strong> {{ problem }}.</p>{% endfor %}
+    <p class="small muted">In Immich, create the key under <strong>Account Settings → API Keys</strong> with at least the
+      <code>asset.upload</code> permission. Pictures go into that user's library. The key is kept in one file on the
+      container's disk and never shown again; it is not in the database, its backups or on the NAS.</p>
+    <div class="toolbar">
+      <button class="primary" type="submit" title="Save these settings">Save</button>
+      <button type="submit" name="test" value="1" title="Check the address and key with Immich, without saving">Test</button>
+    </div>
+  </form>
+  {% if immich_key_saved %}
+  <form method="post" action="/settings/immich/remove-key" onsubmit="return confirm('Remove the saved Immich API key? Sending to Immich stops.')">
+    <button type="submit" title="Delete the saved key from this container">Remove saved key</button>
+  </form>
+  {% endif %}
+  <h3>Pictures</h3>
+  <p class="small muted">{{ imc.sent }} sent{% if imc.duplicate %}, {{ imc.duplicate }} already in Immich{% endif %}{% if imc.queued %}, {{ imc.queued }} waiting{% endif %}{% if imc.failed %}, {{ imc.failed }} failed{% endif %}{% if imc.skipped %}, {{ imc.skipped }} skipped{% endif %}.
+    {% if immich_backlog %}{{ immich_backlog }} picture{{ "" if immich_backlog == 1 else "s" }} from before Immich was set up {{ "has" if immich_backlog == 1 else "have" }} not been sent.{% endif %}</p>
+  <div class="toolbar">
+    {% if immich_backlog and im.enabled and immich_key_saved %}
+    <form method="post" action="/settings/immich/backlog" onsubmit="return confirm('Send {{ immich_backlog }} picture(s) already in DMS to Immich?')">
+      <button type="submit" title="Queue every picture that is in DMS but not yet in Immich">Send pictures already in DMS</button>
+    </form>
+    {% endif %}
+    {% if imc.failed %}
+    <form method="post" action="/settings/immich/retry">
+      <button type="submit" title="Queue the pictures that failed again">Retry failed</button>
+    </form>
+    {% endif %}
+  </div>
+</div>
+{% endif %}
 {% if tab == "updates" %}{% include "_updates.html" %}{% endif %}
 {% endblock %}

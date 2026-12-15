@@ -215,6 +215,35 @@ chowned to 100990. If something is wrong: `journalctl -u dms-smb -u smbd`, and
 `smbpasswd dms` (the Samba account is always `dms`; the login name you chose
 is mapped to it).
 
+## Pictures to Immich
+
+DMS can send every picture it takes in to an [Immich](https://immich.app)
+server on your network as well: **Settings → Immich**.
+
+1. In Immich, open **Account Settings → API Keys** and create a key with at
+   least the `asset.upload` permission. Pictures go into that user's library.
+2. In DMS, fill in Immich's address (such as `http://192.168.1.20:2283`) and
+   the key, press **Test**, then tick **Send pictures to Immich** and **Save**.
+
+What is sent: JPEG, PNG, TIFF and HEIC files, from an upload, the Import share
+or the consume folder, as the original file, so Immich reads the date and
+place from it. PDFs are not sent. DMS keeps its own copy and still reads,
+tags and files the picture as before. A picture that Immich already has is
+counted as "already in Immich", not as an error.
+
+Pictures that were in DMS before Immich was set up are not sent on their own:
+**Send pictures already in DMS** on the same page queues them.
+
+Sending is done by the worker, so an upload never waits for Immich. While
+Immich cannot be reached a picture is tried again for about 45 minutes, then
+counted as failed; **Retry failed** queues the failed ones again. A key that
+Immich refuses is not retried: fix the key, then press **Retry failed**.
+
+The key is kept like the Claude key: in `/var/lib/dms/immich-api-key`
+(mode 0600) on the container's disk, never in the database, its backups or on
+the NAS. Untick **Check Immich's certificate** only for an Immich served over
+https with a self-signed certificate.
+
 ## Restoring into a new container
 
 1. Create the container as in [install-proxmox.md](install-proxmox.md), with
