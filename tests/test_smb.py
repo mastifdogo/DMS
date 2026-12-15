@@ -216,6 +216,7 @@ def test_smb_conf_shares_read_only_documents_and_an_optional_import(env):
     documents = on.split("[Documents]")[1].split("[Import]")[0]
     assert "read only = yes" in documents and f"path = {smb.view_dir(env)}" in documents
     assert "map to guest = never" in on and "disable netbios = yes" in on
+    assert on.count("vfs objects = fake_perms") == 2, "Samba leaves the permission check to the NAS"
     assert "[Import]" not in smb.smb_conf({**smb.DEFAULTS, "enabled": True, "import_enabled": False}, env)
     off = smb.smb_conf(smb.DEFAULTS, env)
     assert "[Documents]" not in off and off.startswith(smb.MARKER)
@@ -235,3 +236,19 @@ def test_the_nfs_ingest_share_is_gone(env, conn):
     """The Import folder replaced it: its table and settings were dropped."""
     assert not conn.execute("SELECT 1 FROM sqlite_master WHERE name = 'share_seen'").fetchone()
     assert db.kv_get(conn, "ingest_share") is None
+
+
+def test_an_upgrade_rewrites_the_config_from_the_saved_settings(env, conn, tmp_path, monkeypatch):
+    enable(conn, username="marcus", import_enabled=False)
+    conn.commit()
+    assert smb.saved_settings(env) == {"enabled": True, "username": "marcus", "import_enabled": False,
+                                       "include_local_only": False}
+    conf = tmp_path / "samba" / "smb.conf"
+    conf.parent.mkdir()
+    conf.write_text(smb.MARKER + "\n[global]\n")
+    monkeypatch.setattr(smb, "SMB_CONF", conf)
+    monkeypatch.setattr(smb, "USER_MAP", tmp_path / "samba" / "map")
+    monkeypatch.setattr(smb, "_run", lambda args, stdin=None: subprocess.CompletedProcess(args, 0, "", ""))
+    assert "rewritten" in smb.setup(env)
+    assert "[Documents]" in conf.read_text() and "fake_perms" in conf.read_text()
+    assert (tmp_path / "samba" / "map").read_text() == "dms = marcus\n"

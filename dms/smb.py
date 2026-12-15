@@ -354,6 +354,16 @@ def need_root() -> None:
             raise SmbError(f"{tool} is not installed (apt install samba samba-common-bin)")
 
 
+# Samba checks permissions itself, from the owner and mode it sees, before it
+# asks the kernel. On a NAS export that maps all users to one (TrueNAS Mapall,
+# Synology "map all users to admin"), /data's files show an owner that is not
+# dms, so Samba refused every read and write although the NAS would allow
+# them. fake_perms shows each file as the connected user's own, so the check
+# is left to the kernel and the NAS, which DMS itself relies on. "read only"
+# still keeps Documents read-only.
+FAKE_PERMS = "   vfs objects = fake_perms"
+
+
 def smb_conf(cfg: dict, settings: Settings) -> str:
     """The whole of /etc/samba/smb.conf. Nothing in it comes from the request
     but the two switches: the login name is in the user map, checked."""
@@ -394,6 +404,7 @@ def smb_conf(cfg: dict, settings: Settings) -> str:
             f"   force user = {SERVICE_USER}",
             f"   force group = {SERVICE_USER}",
             "   browseable = yes",
+            FAKE_PERMS,
             # The folders hold links to the files under /data, made by DMS
             # alone in a folder only it writes. Files are read as the dms user.
             "   follow symlinks = yes",
@@ -412,6 +423,7 @@ def smb_conf(cfg: dict, settings: Settings) -> str:
                 "   create mask = 0640",
                 "   directory mask = 0750",
                 "   browseable = yes",
+                FAKE_PERMS,
                 "   follow symlinks = no",
                 "   wide links = no",
                 "   hide dot files = yes",
@@ -568,15 +580,40 @@ def record(settings: Settings, ok: bool, message: str, cfg: dict | None) -> None
         pass
 
 
+def saved_settings(settings: Settings) -> dict:
+    """Root: the share's settings from the database, read-only; the defaults
+    (off) when there is no database yet, as in the template's build."""
+    if not settings.db_path.exists():
+        return {**DEFAULTS}
+    try:
+        conn = sqlite3.connect(f"file:{settings.db_path}?mode=ro", uri=True, timeout=10)
+        conn.row_factory = sqlite3.Row
+        try:
+            cfg = load(conn)
+        finally:
+            conn.close()
+        return {"enabled": cfg["enabled"] is True, "username": check_username(cfg["username"]),
+                "import_enabled": cfg["import_enabled"] is True,
+                "include_local_only": cfg["include_local_only"] is True}
+    except (sqlite3.Error, SmbError):
+        return {**DEFAULTS}
+
+
 def setup(settings: Settings | None = None) -> str:
     """Root, from the installer: a new install gets DMS's smb.conf with no
-    shares and smbd off; one DMS already configured is left as it is. nmbd
-    (NetBIOS) is never needed."""
+    shares and smbd off; one DMS already configured gets its settings written
+    again the way this release writes them (smbd reloaded). nmbd (NetBIOS)
+    is never needed."""
     settings = settings or get_settings()
     if _systemd() or shutil.which("systemctl"):
         _run(["systemctl", "disable", "--now", "nmbd.service"])
     if SMB_CONF.exists() and MARKER in SMB_CONF.read_text(errors="replace"):
-        return "kept the existing Samba settings"
+        # An upgrade: the same settings, written the way this release writes them.
+        cfg = saved_settings(settings)
+        write_config(cfg, settings)
+        if cfg["enabled"] and smbd_running():
+            _run(["systemctl", "reload-or-restart", "smbd.service"])
+        return "Samba settings rewritten for this release"
     write_config({**DEFAULTS, "enabled": False}, settings)
     if shutil.which("systemctl"):
         _run(["systemctl", "disable", "--now", "smbd.service", *_wsdd_units()])

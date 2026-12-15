@@ -202,8 +202,12 @@ in_root runuser -u $APP -- sh -c 'cd /tmp && $SMOKE_TEST' || { echo "the smoke t
 in_root grep -q "^# Written by DMS" /etc/samba/smb.conf || { echo "/etc/samba/smb.conf is not DMS's" >&2; exit 1; }
 in_root testparm -s /etc/samba/smb.conf >/dev/null 2>&1 || { echo "testparm refuses /etc/samba/smb.conf" >&2; exit 1; }
 # The Documents share follows links into /data ("wide links"): without the
-# widelinks module smbd refuses every connection to it.
-in_root sh -c 'ls /usr/lib/*/samba/vfs/widelinks.so' >/dev/null 2>&1 || { echo "the image has no Samba widelinks module (samba-vfs-modules)" >&2; exit 1; }
+# widelinks module smbd refuses every connection to it. fake_perms leaves the
+# permission check to the NAS (an export that maps all users shows its files
+# as someone else's, and Samba would refuse them).
+for module in widelinks fake_perms; do
+	in_root sh -c "ls /usr/lib/*/samba/vfs/\$module.so" >/dev/null 2>&1 || { echo "the image has no Samba \$module module (samba-vfs-modules)" >&2; exit 1; }
+done
 for u in smbd.service nmbd.service; do
 	if in_root systemctl is-enabled "\$u" >/dev/null 2>&1; then echo "\$u must be off in the image" >&2; exit 1; fi
 done
