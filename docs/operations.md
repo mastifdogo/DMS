@@ -208,7 +208,9 @@ again and applies: it writes `/etc/samba/smb.conf` (any earlier one is kept
 as `smb.conf.before-dms`) and the login name map, hands the password to
 Samba, which keeps only its hash, and starts or stops `smbd` (and `wsdd`, if you installed it yourself).
 DMS never stores the password. NetBIOS (`nmbd`) stays off, and only SMB 2 and
-newer is spoken. If something is wrong: `journalctl -u dms-smb -u smbd`, and
+newer is spoken. Samba leaves the permission check to the NAS (`vfs objects = fake_perms`),
+so a NAS export that maps all users to one works as well as a folder
+chowned to 100990. If something is wrong: `journalctl -u dms-smb -u smbd`, and
 `testparm -s`. To change the password from the console:
 `smbpasswd dms` (the Samba account is always `dms`; the login name you chose
 is mapped to it).
