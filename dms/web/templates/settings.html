@@ -274,5 +274,46 @@
   </form>
 </div>
 {% endif %}
+{% if tab == "immich" %}
+<div class="card" id="immich" style="max-width:640px">
+  <h2>Immich</h2>
+  {% if immich_error %}<div class="notice error" role="alert">{{ immich_error }}</div>{% endif %}
+  <p>Photos you upload (JPEG, PNG, TIFF, HEIC; never PDFs) can be sent to your Immich photo library too. DMS keeps its own copy.</p>
+  <p>{% if immich.ready %}<span class="badge ok">Connected</span> to <code>{{ immich.url }}</code>{% if immich.key_ending %}, key ending in <code>…{{ immich.key_ending }}</code>{% endif %}.
+     {% if immich.send_new %}New photos are sent.{% else %}New photos are not sent.{% endif %}
+    {% else %}<span class="badge warn">Not set up</span>{% endif %}</p>
+  <form class="stack" method="post" action="/settings/immich" autocomplete="off">
+    <label for="immich-url">Immich's address</label>
+    <input id="immich-url" name="url" type="url" value="{{ immich.url }}" placeholder="http://immich.lan:2283" spellcheck="false">
+    <label for="immich-key">{{ "Replace the API key" if immich.key_set else "API key" }}</label>
+    <input id="immich-key" name="key" type="password" autocomplete="off" spellcheck="false" {% if not immich.key_set %}placeholder="Made in Immich: Account Settings → API Keys"{% else %}placeholder="Leave empty to keep the saved key"{% endif %}>
+    <label class="inline"><input type="checkbox" name="send_new" value="on" {% if immich.send_new %}checked{% endif %}> Send each new photo to Immich</label>
+    <button class="primary" type="submit" title="Check the connection and save">Save</button>
+  </form>
+  {% if immich.key_set %}
+  <form method="post" action="/settings/immich/key/remove" onsubmit="return confirm('Remove the Immich API key? Sending new photos stops.')">
+    <button type="submit" title="Delete the saved key from this container">Remove key</button>
+  </form>
+  {% endif %}
+  <p class="small muted">In Immich, make the key under Account Settings → API Keys; it needs the <code>asset.upload</code> permission
+    (and <code>user.read</code> for the check here). It is kept in one file on the container's disk, never shown again, and not in the
+    database, its backups or on the NAS. Immich reads each photo's date from the photo itself.</p>
+</div>
+<div class="card" style="max-width:640px">
+  <h2>Photos already here</h2>
+  <dl>
+    <dt>Photos in DMS</dt><dd>{{ immich_counts.photos }}</dd>
+    <dt>In Immich</dt><dd>{{ immich_counts.sent + immich_counts.duplicate }}{% if immich_counts.duplicate %} <span class="small muted">({{ immich_counts.duplicate }} it had already)</span>{% endif %}</dd>
+    <dt>Waiting to go</dt><dd>{{ immich_counts.queued }}</dd>
+    {% if immich_counts.failed %}<dt>Failed</dt><dd>{{ immich_counts.failed }}{% if immich_counts.last_error %} <span class="small muted">· last: {{ immich_counts.last_error }}</span>{% endif %}</dd>{% endif %}
+  </dl>
+  {% if immich_counts.not_sent %}
+  <form method="post" action="/settings/immich/send-existing">
+    <button class="primary" type="submit" {% if not immich.ready %}disabled{% endif %}
+      title="Queue every photo not in Immich yet, and try failed ones again">Send existing photos ({{ immich_counts.not_sent }})</button>
+  </form>
+  {% else %}<p class="small muted">Nothing left to send.</p>{% endif %}
+</div>
+{% endif %}
 {% if tab == "updates" %}{% include "_updates.html" %}{% endif %}
 {% endblock %}
