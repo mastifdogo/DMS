@@ -1,8 +1,14 @@
-"""Where the database backup goes: the NFS export chosen on Settings → Backups.
+"""Where the database backup goes: the backup folder, or else the NFS export.
 
-DMS writes to the export itself (NFSv4.2 over TCP, nothing is mounted), one
-folder per backup, ``dms-YYYY-MM-DD_HH-MM-SS+ZZZZ/dms.db``, removed after
-``keep_days``. It is the only place a backup goes: until an export is set,
+The backup folder is a folder on the NAS that the Proxmox host mounts and
+passes into the container at /backup (``sh pve-template.sh backup <ctid>
+<folder>``; docs/backup-folder.md). While it is mounted it is where backups
+go, and the NFS export below is not used. Otherwise DMS writes to the NFS
+export chosen on Settings → Backups itself (NFSv4.2 over TCP, nothing is
+mounted): the older way, kept until every server has moved.
+
+Either way: one folder per backup, ``dms-YYYY-MM-DD_HH-MM-SS+ZZZZ/dms.db``,
+removed after ``keep_days``. It is the only place a backup goes: until an export is set,
 ``run`` refuses, and so does the updater (it installs nothing without a backup).
 
 What is backed up is the database alone: the originals and their sidecar
@@ -18,10 +24,12 @@ that is "not set up" here until an export is saved.
 from __future__ import annotations
 
 import json
+import os
 import sqlite3
 import time
 from pathlib import Path
 
+from . import backup_folder as bf
 from . import db
 from . import nfs_client as nfs
 from .config import Settings
@@ -31,7 +39,8 @@ PREFIX = "dms"
 FILE_IN_FOLDER = "dms.db"
 LAST_KEY = "backup_last"
 DEFAULTS = {"server": "", "export": "", "directory": "dms", "uid": 990, "gid": 990, "keep_days": 30}
-NOT_SET = "no backup place is set: set up an NFS export under Settings → Backups"
+NOT_SET = ("no backup place is set: pass a backup folder on the NAS in from the Proxmox host "
+           "(sh pve-template.sh backup <ctid> <folder>), or set up an NFS export under Settings → Backups")
 
 
 class BackupError(Exception):
@@ -45,12 +54,26 @@ def load(conn: sqlite3.Connection) -> dict:
     except ValueError:
         saved = {}
     if saved.get("mode", "nfs") != "nfs":
-        return dict(DEFAULTS)  # the /data/backups folder of 0.8 and earlier: no longer a choice
-    return {**DEFAULTS, **{k: v for k, v in saved.items() if k in DEFAULTS}}
+        cfg = dict(DEFAULTS)  # the /data/backups folder of 0.8 and earlier: no longer a choice
+    else:
+        cfg = {**DEFAULTS, **{k: v for k, v in saved.items() if k in DEFAULTS}}
+    root = bf.mounted()
+    if root is not None:
+        cfg["folder"] = str(root)  # found, never saved
+    return cfg
 
 
 def configured(cfg: dict) -> bool:
-    return bool(cfg.get("server") and cfg.get("export"))
+    return bool(cfg.get("folder") or (cfg.get("server") and cfg.get("export")))
+
+
+def _folder(cfg: dict) -> Path | None:
+    return Path(cfg["folder"]) if cfg.get("folder") else None
+
+
+def _keep_days(cfg: dict) -> int:
+    k = cfg.get("keep_days")
+    return k if isinstance(k, int) and 1 <= k <= 3650 else DEFAULTS["keep_days"]
 
 
 def _number(value: object) -> object:
@@ -72,6 +95,20 @@ def from_form(server: str = "", export: str = "", directory: str = "", uid: obje
     return cfg, errors
 
 
+def from_folder_form(cur: dict, directory: str = "", keep_days: object = 30) -> tuple[dict, dict[str, str]]:
+    """The Settings form while the backup folder is mounted: only the folder inside it and the days kept.
+
+    The saved NFS export is kept as it is, for when the backup folder goes away.
+    """
+    _, errors = nfs.check_target("nas", "/export", directory, 990, 990, _number(keep_days))
+    errors = {k: v for k, v in errors.items() if k in ("directory", "keep_days")}
+    t, _ = nfs.check_target("nas", "/export", directory, 990, 990, _number(keep_days))
+    cfg = {**cur, "directory": t.directory, "keep_days": t.keep_days}
+    if errors:
+        cfg.update({k: str(v) for k, v in (("directory", directory), ("keep_days", keep_days)) if k in errors})
+    return cfg, errors
+
+
 def save(conn: sqlite3.Connection, cfg: dict) -> None:
     db.kv_set(conn, KV_KEY, json.dumps({k: cfg[k] for k in DEFAULTS}))
     conn.commit()
@@ -90,7 +127,16 @@ def target(cfg: dict) -> nfs.Target:
 
 def where(cfg: dict) -> str:
     """The destination, for messages and the page."""
+    root = _folder(cfg)
+    if root is not None:
+        return str(root / cfg["directory"]) if cfg.get("directory") else str(root)
     return nfs.label(target(cfg)) if configured(cfg) else "nowhere yet"
+
+
+def test_folder(cfg: dict) -> tuple[bool, str]:
+    """Checks the backup folder can be written (Settings → Backups → Test)."""
+    ok, message, _ = bf.test(_folder(cfg), cfg.get("directory", ""), uid=os.getuid(), app="DMS")
+    return ok, message
 
 
 def last(conn: sqlite3.Connection) -> dict | None:
@@ -147,6 +193,16 @@ def run(settings: Settings) -> str:
 
 
 def _run(settings: Settings, cfg: dict) -> str:
+    root = _folder(cfg)
+    if root is not None:
+        local = _snapshot(settings, f"{PREFIX}-folder-copy.db")
+        try:
+            return bf.save_backup(root, cfg.get("directory", ""), nfs.backup_folder_name(PREFIX), [(str(local), FILE_IN_FOLDER)],
+                                  _keep_days(cfg), prefixes=[PREFIX], uid=os.getuid(), app="DMS")
+        except bf.FolderError as exc:
+            raise BackupError(f"the backup to the backup folder failed: {exc}") from exc
+        finally:
+            local.unlink(missing_ok=True)
     t = target(cfg)
     local = _snapshot(settings, f"{PREFIX}-nfs-upload.db")
     try:
@@ -158,7 +214,13 @@ def _run(settings: Settings, cfg: dict) -> str:
 
 
 def list_nfs(cfg: dict) -> list[dict]:
-    """The newest backups on the export. Raises BackupError when it can't be reached."""
+    """The newest backups in the backup folder or on the export. Raises BackupError when it can't be reached."""
+    root = _folder(cfg)
+    if root is not None:
+        try:
+            return bf.list_backups(root, cfg.get("directory", ""), prefixes=[PREFIX], limit=20)
+        except (OSError, bf.FolderError) as exc:
+            raise BackupError(f"Can't list {where(cfg)}: {exc}") from exc
     t = target(cfg)
     try:
         return nfs.list_backups(t, prefixes=[PREFIX], limit=20)
@@ -167,11 +229,21 @@ def list_nfs(cfg: dict) -> list[dict]:
 
 
 def fetch_nfs(cfg: dict, name: str, settings: Settings) -> Path:
-    """Copies one backup from the export to the container's disk; returns its database file."""
-    t = target(cfg)
+    """Copies one backup from the backup folder or the export to the container's disk; returns its database file."""
     if nfs.folder_time(name, [PREFIX]) is None:
         raise BackupError(f"{name} is not one of DMS's backups")
     dest = settings.work_dir / "restore" / name
+    root = _folder(cfg)
+    if root is not None:
+        try:
+            bf.fetch_backup(root, cfg.get("directory", ""), name, str(dest), prefixes=[PREFIX])
+        except (OSError, bf.FolderError) as exc:
+            raise BackupError(f"Can't fetch {name} from {where(cfg)}: {exc}") from exc
+        found = dest / FILE_IN_FOLDER
+        if not found.is_file():
+            raise BackupError(f"{name} in {where(cfg)} has no {FILE_IN_FOLDER}")
+        return found
+    t = target(cfg)
     try:
         nfs.fetch_backup(t, name, str(dest), prefixes=[PREFIX])
     except nfs.NfsError as exc:

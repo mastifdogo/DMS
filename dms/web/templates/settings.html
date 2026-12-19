@@ -161,13 +161,32 @@
 <div class="card backups" id="backups" style="max-width:640px">
   <h2>Backups</h2>
   <p class="small muted">Every night, and before every update, DMS copies its database (logins, tags, text, summaries, tokens)
-    to an NFS export on your NAS. The originals are not in it: they are already on the NAS, under <code>/data</code>.</p>
+    to your NAS: to the backup folder the Proxmox host passes in, or else to an NFS export. The originals are not in it: they
+    are already on the NAS, under <code>/data</code>.</p>
   {% if backup_test %}<div class="notice {{ 'ok' if backup_test.ok else 'error' }}" role="{{ 'status' if backup_test.ok else 'alert' }}">{{ backup_test.message }}</div>{% endif %}
   {% if err %}<div class="notice error" role="alert">Nothing was saved: check the fields marked below.</div>
-  {% elif not b.server %}<div class="notice warn" role="status"><strong>Not set up.</strong> There are no backups, and updates
-    install nothing until there is somewhere to back up to. Fill in the export below and press Save.</div>
+  {% elif not b.server and not b.folder %}<div class="notice warn" role="status"><strong>Not set up.</strong> There are no backups, and updates
+    install nothing until there is somewhere to back up to. On the Proxmox host, pass a folder on the NAS in at
+    <code>/backup</code>: <code>sh pve-template.sh backup &lt;ctid&gt; /mnt/pve/nas/dms</code>, then <code>pct reboot &lt;ctid&gt;</code>
+    (step by step: <code>docs/backup-folder.md</code>). Or fill in an NFS export below and press Save.</div>
   {% elif backup_last and not backup_last.ok %}<div class="notice error" role="alert">The last backup failed: {{ backup_last.message }}</div>
   {% endif %}
+  {% if b.folder %}
+  <form class="stack" method="post" action="/settings/backups" autocomplete="off">
+    <p class="small muted">The Proxmox host mounts the NAS and passes a folder of it into this container at
+      <code>{{ b.folder }}</code>. DMS writes each backup there as ordinary files. While it is there, backups go there and the
+      NFS export settings are not used. To move or remove it, change the mount point on the Proxmox host
+      (<code>docs/backup-folder.md</code>).</p>
+    <label>Folder inside it <input name="directory" value="{{ b.directory }}" placeholder="dms" {% if err.directory %}aria-invalid="true"{% endif %}></label>
+    <label>Keep backups for (days) <input name="keep_days" type="number" min="1" max="3650" value="{{ b.keep_days }}" {% if err.keep_days %}aria-invalid="true"{% endif %}></label>
+    {% for field, problem in err.items() %}<p class="small" role="alert"><strong>{{ labels[field] }}</strong> {{ problem }}.</p>{% endfor %}
+    <p class="small muted">Shown as <code>{{ b.folder }}{% if b.directory %}/{{ b.directory }}{% endif %}</code>.</p>
+    <div class="toolbar">
+      <button class="primary" type="submit" title="Save the folder and how long backups are kept">Save</button>
+      <button type="submit" formaction="/settings/backups/test" title="Check that DMS can write there, without saving">Test</button>
+    </div>
+  </form>
+  {% else %}
   <form class="stack" method="post" action="/settings/backups" autocomplete="off">
     <div class="row">
       <label>Server <input name="server" value="{{ b.server }}" placeholder="nas.local or 192.168.1.20" {% if err.server %}aria-invalid="true"{% endif %}></label>
@@ -200,12 +219,13 @@
       <button type="submit" formaction="/settings/backups/test" title="Check that DMS can write there, without saving">Test</button>
     </div>
   </form>
-  {% if b.server and not err %}
+  {% endif %}
+  {% if (b.server or b.folder) and not err %}
   <form method="post" action="/settings/backups/now">
-    <button type="submit" title="Copy the database to the export now">Back up now</button>
+    <button type="submit" title="Copy the database to the NAS now">Back up now</button>
   </form>
   {% if backup_last and backup_last.ok %}<p class="small muted">Last backup: {{ backup_last.message }}</p>{% endif %}
-  <h3>Backups on the export</h3>
+  <h3>Backups {{ "in the backup folder" if b.folder else "on the export" }}</h3>
   {% if nfs_backups is defined %}
   <div class="table-wrap">
     <table class="actions">
@@ -225,7 +245,7 @@
   </div>
   <p class="small muted">To restore one, see <em>Restoring into a new container</em> in the operations guide (<code>docs/operations.md</code>).</p>
   {% else %}
-  <a class="button" href="/settings/backups/list" title="Connect to the export and list the newest backups">Show backups</a>
+  <a class="button" href="/settings/backups/list" title="List the newest backups">Show backups</a>
   {% endif %}
   {% endif %}
 </div>

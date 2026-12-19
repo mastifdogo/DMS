@@ -121,7 +121,9 @@ included, must change its address to `https://<name>` and be given the root
 ## Backups
 
 - **Database:** `dms-backup.timer` writes a consistent copy every night to
-  the NFS export set on **Settings → Backups**, and so does every update
+  the backup folder the Proxmox host passes in at `/backup`
+  ([backup-folder.md](backup-folder.md)), or, without one, to the NFS export
+  set on **Settings → Backups**, and so does every update
   before it installs anything. By hand: **Back up now** on that page, or
   `systemctl start dms-backup`. It is the only place a backup goes: until
   one is set, there are no backups and updates install nothing (Settings and
@@ -249,8 +251,10 @@ sent too, since Immich is your own server.
 systemctl stop dms-web dms-worker
 ```
 
-   First enter the backup export on the new container's
-   **Settings → Backups** and press **Save**, then:
+   First give the new container the same backup folder
+   (`sh pve-template.sh backup <ctid> <folder>` on the host, then restart it),
+   or enter the backup export on its **Settings → Backups** and press
+   **Save**, then:
 
 ```bash
 dms backup --list

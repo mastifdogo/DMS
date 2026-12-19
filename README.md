@@ -12,8 +12,11 @@ certificate once on each device ([docs/https.md](docs/https.md)).
 
 - Install on Proxmox: [docs/install-proxmox.md](docs/install-proxmox.md)
 - Trusting the certificate, names, rebuilds: [docs/https.md](docs/https.md)
+- Backups to the NAS: the Proxmox host passes a folder in at `/backup`
+  (`sh pve-template.sh backup <ctid> /mnt/pve/nas/dms`), step by step:
+  [docs/backup-folder.md](docs/backup-folder.md)
 - Updates (DMS installs new releases from GitHub itself), backups to an NFS
-  export, the Samba share desktops browse (a folder per tag and subtag) and
+  export (the older way), the Samba share desktops browse (a folder per tag and subtag) and
   drop new documents into, the sidecar file
   kept next to each document on the NAS, restore:
   [docs/operations.md](docs/operations.md)

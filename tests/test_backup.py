@@ -25,7 +25,7 @@ def test_nothing_is_set_at_first_and_the_page_says_so(env, client, conn):
     page = client.get("/settings/backups").text
     assert "Not set up." in page and "NAS folder at /data" not in page
     assert "not set up" in client.get("/status").text
-    with pytest.raises(backup.BackupError, match="set up an NFS export under Settings"):
+    with pytest.raises(backup.BackupError, match="pass a backup folder on the NAS in from the Proxmox host"):
         backup.run(env)
     assert backup.last(conn)["ok"] is False
 
@@ -111,3 +111,70 @@ def test_list_and_fetch_from_the_console(env, conn, nas, capsys):
     name = capsys.readouterr().out.split()[0]
     assert cli.main(["backup", "--fetch", name]) == 0
     assert capsys.readouterr().out.strip().endswith("dms.db")
+
+
+# --- The backup folder the Proxmox host passes in (/backup) -------------------------------------
+
+
+@pytest.fixture
+def folder(tmp_path, monkeypatch):
+    d = tmp_path / "backup"
+    d.mkdir()
+    monkeypatch.setenv("BACKUP_DIR", str(d))
+    monkeypatch.setenv("BACKUP_DIR_MOUNT_CHECK", "0")
+    return d
+
+
+def test_a_backup_folder_that_is_not_a_mount_is_never_used(env, conn, tmp_path, monkeypatch):
+    d = tmp_path / "backup"
+    d.mkdir()
+    monkeypatch.setenv("BACKUP_DIR", str(d))
+    assert "folder" not in backup.load(conn)
+    assert not backup.configured(backup.load(conn))
+
+
+def test_backups_go_to_the_backup_folder_with_nothing_set(env, client, conn, folder):
+    cfg = backup.load(conn)
+    assert backup.configured(cfg) and cfg["folder"] == str(folder)
+    page = client.get("/settings/backups").text
+    assert "Not set up." not in page and "Folder inside it" in page and "Export path" not in page
+    message = backup.run(env)
+    made = [p for p in (folder / "dms").iterdir()]
+    assert len(made) == 1 and made[0].name.startswith("dms-") and (made[0] / "dms.db").is_file()
+    assert str(folder / "dms") in message
+    copy = sqlite3.connect(made[0] / "dms.db")
+    assert copy.execute("PRAGMA quick_check").fetchone()[0] == "ok"
+    copy.close()
+    assert not any(p.name.endswith(".tmp") for p in (folder / "dms").iterdir())
+    assert cli.main(["backup"]) == 0
+
+
+def test_the_folder_form_keeps_the_saved_export(env, client, conn, folder):
+    db.kv_set(conn, backup.KV_KEY, json.dumps({"server": "nas", "export": "/mnt/x", "directory": "dms",
+                                                "uid": 990, "gid": 990, "keep_days": 7}))
+    conn.commit()
+    assert client.post("/settings/backups", data={"directory": "dms/nightly", "keep_days": "3"}).status_code in (200, 303)
+    saved = json.loads(db.kv_get(conn, backup.KV_KEY, ""))
+    assert saved == {"server": "nas", "export": "/mnt/x", "directory": "dms/nightly", "uid": 990, "gid": 990, "keep_days": 3}
+    assert "folder" not in saved
+    answer = client.post("/settings/backups", data={"directory": "../out", "keep_days": "3"})
+    assert answer.status_code == 400
+    test = client.post("/settings/backups/test", data={"directory": "dms", "keep_days": "3"})
+    assert "is writable" in test.text
+
+
+def test_old_backups_go_and_one_can_be_fetched_back(env, client, conn, folder):
+    old = folder / "dms" / "dms-2020-01-01_00-00-00+0000"
+    old.mkdir(parents=True)
+    (old / "dms.db").write_text("old")
+    backup.run(env)
+    names = [p.name for p in (folder / "dms").iterdir()]
+    assert old.name not in names and len(names) == 1
+    listed = backup.list_nfs(backup.load(conn))
+    assert [b["name"] for b in listed] == names
+    # A link planted in the backup is not followed.
+    (folder / "dms" / names[0] / "passwd").symlink_to("/etc/passwd")
+    got = backup.fetch_nfs(backup.load(conn), names[0], env)
+    assert got.name == "dms.db" and sorted(p.name for p in got.parent.iterdir()) == ["dms.db"]
+    assert client.get(f"/settings/backups/fetch/{names[0]}").status_code == 200
+    assert "in the backup folder" in client.get("/settings/backups/list").text

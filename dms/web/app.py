@@ -570,14 +570,21 @@ def create_app() -> FastAPI:
             return settings_view(request, conn, "connections", status_code=400, names_error=str(exc)[:1].upper() + str(exc)[1:] + ".")
         return settings_done(request, f"Asked to {action} {name}. It is applied within a few seconds: reload this page.", "connections")
 
-    # Backups go to an NFS export DMS writes to itself. NFS has no password,
-    # so this is Settings-only (the one admin login; API tokens never reach
+    # Backups go to the backup folder the Proxmox host passes in (/backup),
+    # or else to an NFS export DMS writes to itself. NFS has no password, so
+    # this is Settings-only (the one admin login; API tokens never reach
     # these routes).
+    def backup_form(conn, server, export, directory, uid, gid, keep_days):
+        cur = backup.load(conn)
+        if cur.get("folder"):
+            return backup.from_folder_form(cur, directory, keep_days)
+        return backup.from_form(server, export, directory, uid, gid, keep_days)
+
     @app.post("/settings/backups")
     def backups_save(request: Request, server: str = Form(""), export: str = Form(""),
                      directory: str = Form(""), uid: str = Form("990"), gid: str = Form("990"),
                      keep_days: str = Form("30"), conn=Depends(get_conn)):
-        cfg, errors = backup.from_form(server, export, directory, uid, gid, keep_days)
+        cfg, errors = backup_form(conn, server, export, directory, uid, gid, keep_days)
         if errors:
             return settings_view(request, conn, "backups", status_code=400, backup_form=cfg, backup_errors=errors)
         backup.save(conn, cfg)
@@ -588,10 +595,13 @@ def create_app() -> FastAPI:
     def backups_test(request: Request, server: str = Form(""), export: str = Form(""),
                      directory: str = Form(""), uid: str = Form("990"), gid: str = Form("990"),
                      keep_days: str = Form("30"), conn=Depends(get_conn)):
-        cfg, errors = backup.from_form(server, export, directory, uid, gid, keep_days)
+        cfg, errors = backup_form(conn, server, export, directory, uid, gid, keep_days)
         if errors:
             return settings_view(request, conn, "backups", status_code=400, backup_form=cfg, backup_errors=errors)
-        ok, message, _ = backup.nfs.test_target(backup.target(cfg), app="DMS")
+        if cfg.get("folder"):
+            ok, message = backup.test_folder(cfg)
+        else:
+            ok, message, _ = backup.nfs.test_target(backup.target(cfg), app="DMS")
         return settings_view(request, conn, "backups", backup_form=cfg, backup_test={"ok": ok, "message": message})
 
     @app.post("/settings/backups/now")

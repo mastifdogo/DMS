@@ -190,11 +190,24 @@ key saved in Settings is used instead of that one.
 The key is never written to a log. A monthly spend cap
 (`DMS_MONTHLY_SPEND_CAP_USD`, default 10) is in the same file.
 
-## Backups to an NFS export
+## Backups to the NAS
 
-Backups go only to an NFS export, set on the web page: until one is set
-there are none, and updates install nothing (Settings and Status say "not
-set up"). Give the backups a dataset of their own on the NAS, then open
+Until DMS has somewhere to back up to there are no backups, and updates
+install nothing (Settings and Status say "not set up").
+
+**The way to do it now:** pass a folder on the NAS into the container at
+`/backup` from the Proxmox host, and DMS writes its backups there:
+
+```sh
+sh pve-template.sh backup <ctid> /mnt/pve/nas/dms
+pct reboot <ctid>
+```
+
+Step by step, from the NAS's share to a restore:
+[backup-folder.md](backup-folder.md).
+
+**The older way, still there:** an NFS export set on the web page. Give the
+backups a dataset of their own on the NAS, then open
 **Settings → Backups**, fill in the server, export path and folder, press
 **Test**, then **Save**. DMS connects to it itself over NFSv4.2: no mount on
 the Proxmox host and no `chown` are needed for it. On the NAS, allow the
