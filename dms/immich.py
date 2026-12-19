@@ -12,8 +12,12 @@ whether each new photo is sent. Photos already in DMS are sent with the
   which counts as done.
 - The key is kept like the Claude key: one file beside the database, mode
   0600, never shown again, never logged, not in the database or on the NAS.
-- Documents tagged local_only are sent too: Immich is a server of your own,
-  not an outside service.
+- Documents tagged local_only are sent too by default (Immich is a server of
+  your own, not an outside service); "Send photos tagged local_only" turns
+  that off.
+- An Immich served over https with a self-signed certificate is reached with
+  "Check Immich's certificate" unticked. Immich is on the local network, so
+  it is never reached through a proxy set for the internet.
 """
 
 from __future__ import annotations
@@ -23,6 +27,7 @@ import mimetypes
 import os
 import re
 import sqlite3
+import ssl
 import tempfile
 import uuid
 from pathlib import Path
@@ -124,27 +129,49 @@ def load(conn: sqlite3.Connection, settings: Settings | None = None) -> dict:
     return {
         "url": url,
         "send_new": db.kv_get(conn, "immich_send_new", "0") == "1",
+        "send_local_only": sends_local_only(conn),
+        "verify_tls": verifies_tls(conn),
         "key_set": bool(key),
         "key_ending": key[-4:] if len(key) >= 16 else "",
         "ready": bool(url and key),
     }
 
 
-def save_settings(conn: sqlite3.Connection, url: str, send_new: bool) -> None:
+def save_settings(conn: sqlite3.Connection, url: str, send_new: bool, send_local_only: bool = True,
+                  verify_tls: bool = True) -> None:
     db.kv_set(conn, "immich_url", clean_url(url) if url.strip() else "")
     db.kv_set(conn, "immich_send_new", "1" if send_new else "0")
+    db.kv_set(conn, "immich_send_local_only", "1" if send_local_only else "0")
+    db.kv_set(conn, "immich_verify_tls", "1" if verify_tls else "0")
+
+
+def sends_local_only(conn: sqlite3.Connection) -> bool:
+    return db.kv_get(conn, "immich_send_local_only", "1") != "0"
+
+
+def verifies_tls(conn: sqlite3.Connection) -> bool:
+    return db.kv_get(conn, "immich_verify_tls", "1") != "0"
 
 
 # ---- talking to Immich ---------------------------------------------------------
 
+def _opener(verify_tls: bool) -> request.OpenerDirector:
+    context = ssl.create_default_context()
+    if not verify_tls:
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+    # Immich is on the local network: never through a proxy set for the internet.
+    return request.build_opener(request.ProxyHandler({}), request.HTTPSHandler(context=context))
+
+
 def _call(url: str, key: str, path: str, *, data: bytes | None = None, content_type: str | None = None,
-          timeout: int = TIMEOUT) -> tuple[int, dict]:
+          timeout: int = TIMEOUT, verify_tls: bool = True) -> tuple[int, dict]:
     headers = {"x-api-key": key, "Accept": "application/json", "User-Agent": USER_AGENT}
     if content_type:
         headers["Content-Type"] = content_type
     req = request.Request(url + "/api" + path, data=data, headers=headers, method="POST" if data is not None else "GET")
     try:
-        with request.urlopen(req, timeout=timeout) as answer:
+        with _opener(verify_tls).open(req, timeout=timeout) as answer:
             body = answer.read(1024 * 1024)
             return answer.status, (json.loads(body) if body else {})
     except error.HTTPError as exc:
@@ -162,15 +189,18 @@ def _call(url: str, key: str, path: str, *, data: bytes | None = None, content_t
                           retry=exc.code >= 500 or exc.code == 429) from None
     except (error.URLError, TimeoutError, OSError) as exc:
         reason = getattr(exc, "reason", exc)
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            raise ImmichError(f"Immich's certificate at {url} is not trusted ({reason.verify_message}). If it uses a "
+                              "self-signed certificate, untick “Check Immich's certificate”.", retry=False) from None
         raise ImmichError(f"Immich could not be reached at {url}: {reason}") from None
     except ValueError:
         raise ImmichError(f"{url} did not answer like Immich (is that its address?)") from None
 
 
-def check(url: str, key: str) -> str:
+def check(url: str, key: str, verify_tls: bool = True) -> str:
     """'ok', or why not, in words. Uses the key on a read-only call."""
     try:
-        status, me = _call(url, key, "/users/me", timeout=15)
+        status, me = _call(url, key, "/users/me", timeout=15, verify_tls=verify_tls)
     except ImmichError as exc:
         return str(exc)
     if status != 200 or not isinstance(me, dict):
@@ -215,9 +245,17 @@ def queue_new(conn: sqlite3.Connection, document_id: int, media_type: str, setti
     sending new photos is on. Called inside the ingest's transaction."""
     if not is_photo(media_type) or db.kv_get(conn, "immich_send_new", "0") != "1":
         return False
+    if not sends_local_only(conn) and conn.execute(
+            "SELECT local_only FROM documents WHERE id = ?", (document_id,)).fetchone()[0]:
+        return False
     if not (db.kv_get(conn, "immich_url", "") and read_key(settings)):
         return False
     return _queue(conn, document_id, "new upload")
+
+
+def _kept_back(conn: sqlite3.Connection) -> str:
+    """SQL that leaves out the photos that are not to go (local_only, when that is off)."""
+    return "" if sends_local_only(conn) else " AND d.local_only = 0"
 
 
 def queue_existing(conn: sqlite3.Connection) -> int:
@@ -225,7 +263,8 @@ def queue_existing(conn: sqlite3.Connection) -> int:
     placeholders = ",".join("?" * len(PHOTO_TYPES))
     rows = conn.execute(
         f"SELECT d.id FROM documents d LEFT JOIN immich_sends s ON s.document_id = d.id"
-        f" WHERE d.media_type IN ({placeholders}) AND (s.document_id IS NULL OR s.status = 'failed') ORDER BY d.id",
+        f" WHERE d.media_type IN ({placeholders}) AND (s.document_id IS NULL OR s.status = 'failed')"
+        f"{_kept_back(conn)} ORDER BY d.id",
         PHOTO_TYPES,
     ).fetchall()
     conn.execute("BEGIN IMMEDIATE")
@@ -246,7 +285,7 @@ def counts(conn: sqlite3.Connection) -> dict[str, int]:
     result["photos"] = conn.execute(f"SELECT COUNT(*) FROM documents WHERE media_type IN ({placeholders})", PHOTO_TYPES).fetchone()[0]
     result["not_sent"] = conn.execute(
         f"SELECT COUNT(*) FROM documents d LEFT JOIN immich_sends s ON s.document_id = d.id"
-        f" WHERE d.media_type IN ({placeholders}) AND (s.document_id IS NULL OR s.status = 'failed')",
+        f" WHERE d.media_type IN ({placeholders}) AND (s.document_id IS NULL OR s.status = 'failed'){_kept_back(conn)}",
         PHOTO_TYPES,
     ).fetchone()[0]
     last = conn.execute("SELECT error FROM immich_sends WHERE status = 'failed' ORDER BY updated_at DESC LIMIT 1").fetchone()
@@ -272,6 +311,11 @@ def send(conn: sqlite3.Connection, document_id: int, settings: Settings | None =
     url, key = db.kv_get(conn, "immich_url", "") or "", read_key(settings)
     if not (url and key):
         raise ImmichError("Immich isn't set up any more (Settings → Immich)", retry=False)
+    if doc["local_only"] and not sends_local_only(conn):
+        # Tagged local_only after it was queued: not sent, and not counted as
+        # failed. It is sent if photos tagged local_only are allowed again.
+        conn.execute("DELETE FROM immich_sends WHERE document_id = ?", (document_id,))
+        return "skipped"
     storage.require_data(settings)
     path = settings.data_dir / doc["original_path"]
     try:
@@ -296,7 +340,7 @@ def send(conn: sqlite3.Connection, document_id: int, settings: Settings | None =
         },
         "assetData", doc["original_name"], media_type, content,
     )
-    status, answer = _call(url, key, "/assets", data=body, content_type=content_type)
+    status, answer = _call(url, key, "/assets", data=body, content_type=content_type, verify_tls=verifies_tls(conn))
     asset_id = str(answer.get("id") or "") if isinstance(answer, dict) else ""
     outcome = "duplicate" if (isinstance(answer, dict) and answer.get("status") == "duplicate") or status == 200 else "sent"
     _record(conn, document_id, outcome, asset_id or None)

@@ -202,3 +202,113 @@ def test_send_existing_button(env, conn, client, server):
     assert answer.status_code == 303
     assert conn.execute("SELECT COUNT(*) FROM jobs WHERE kind = 'immich'").fetchone()[0] == 1
     assert "Send existing photos" not in client.get("/settings/immich").text
+
+
+# ---- local_only, Test, self-signed certificates -----------------------------------
+
+def test_local_only_photos_can_be_kept_back(conn, env, server):
+    setup(conn, env, server)
+    immich.save_settings(conn, server["url"], True, send_local_only=False)
+    storage.ensure_dirs(env)
+    source = env.work_dir / "private.jpg"
+    source.parent.mkdir(parents=True, exist_ok=True)
+    shutil.copyfile(FIXTURES / "skewed_photo.jpg", source)
+    private = ingest.ingest_file(conn, source, source="upload", local_only=True, settings=env).document_id
+    assert status(conn, private) is None
+    assert immich.counts(conn)["not_sent"] == 0 and immich.queue_existing(conn) == 0
+
+    # Tagged local_only after it was queued: dropped from the queue, not failed.
+    public = add(conn, env, "handwritten_note.png")
+    assert status(conn, public)["status"] == "queued"
+    ingest.set_tags(conn, public, ["local_only"])
+    run_immich_jobs(conn, env)
+    assert status(conn, public) is None and server["uploads"] == []
+
+    # Allowed again: both go with "Send existing photos".
+    immich.save_settings(conn, server["url"], True, send_local_only=True)
+    assert immich.queue_existing(conn) == 2
+    run_immich_jobs(conn, env)
+    assert len(server["uploads"]) == 2
+
+
+def test_test_button_checks_without_saving(env, conn, client, server):
+    page = client.post("/settings/immich/test", data={"url": server["url"], "key": KEY})
+    assert page.status_code == 200 and "accepted the key" in page.text
+    assert not immich.key_file(env).exists() and immich.load(conn, env)["url"] == ""
+    page = client.post("/settings/immich/test", data={"url": server["url"], "key": "NotTheKey0123456789abc"})
+    assert page.status_code == 502 and "refused the API key" in page.text
+    page = client.post("/settings/immich/test", data={"url": server["url"]})
+    assert page.status_code == 400 and "Enter an API key" in page.text
+    # With a saved key, the key field may be left empty.
+    setup(conn, env, server)
+    assert client.post("/settings/immich/test", data={"url": server["url"]}).status_code == 200
+
+
+@pytest.fixture
+def https_server(server, tmp_path):
+    """The stand-in Immich again, behind https with a self-signed certificate."""
+    import socket
+    import ssl
+    import subprocess
+
+    if not shutil.which("openssl"):
+        pytest.skip("openssl is not installed")
+    cert, key = tmp_path / "cert.pem", tmp_path / "key.pem"
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-subj", "/CN=127.0.0.1",
+                    "-keyout", str(key), "-out", str(cert)], check=True, capture_output=True)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert, key)
+    listener = socket.create_server(("127.0.0.1", 0))
+    port = listener.getsockname()[1]
+    plain_port = int(server["url"].rsplit(":", 1)[1])
+    stop = threading.Event()
+
+    def relay(client_sock):
+        try:
+            tls = context.wrap_socket(client_sock, server_side=True)
+        except (ssl.SSLError, OSError):
+            client_sock.close()
+            return
+        upstream = socket.create_connection(("127.0.0.1", plain_port))
+
+        def pipe(src, dst):
+            try:
+                while data := src.recv(65536):
+                    dst.sendall(data)
+            except OSError:
+                pass
+            finally:
+                for sock in (src, dst):
+                    try:
+                        sock.shutdown(socket.SHUT_RDWR)
+                    except OSError:
+                        pass
+
+        threading.Thread(target=pipe, args=(upstream, tls), daemon=True).start()
+        pipe(tls, upstream)
+
+    def accept():
+        listener.settimeout(0.2)
+        while not stop.is_set():
+            try:
+                sock, _ = listener.accept()
+            except (TimeoutError, OSError):
+                continue
+            threading.Thread(target=relay, args=(sock,), daemon=True).start()
+
+    threading.Thread(target=accept, daemon=True).start()
+    yield {**server, "url": f"https://127.0.0.1:{port}"}
+    stop.set()
+    listener.close()
+
+
+def test_a_self_signed_immich_needs_the_certificate_check_off(conn, env, https_server):
+    verdict = immich.check(https_server["url"], KEY)
+    assert "not trusted" in verdict and "Check Immich's certificate" in verdict
+    assert immich.check(https_server["url"], KEY, verify_tls=False) == "ok"
+
+    immich.save_key(KEY, env)
+    immich.save_settings(conn, https_server["url"], True, verify_tls=False)
+    document_id = add(conn, env, "skewed_photo.jpg")
+    run_immich_jobs(conn, env)
+    assert status(conn, document_id)["status"] == "sent"

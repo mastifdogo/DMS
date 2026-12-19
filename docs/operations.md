@@ -225,7 +225,8 @@ never PDFs) to your Immich photo library as well: **Settings → Immich**.
 2. In DMS, enter Immich's address (e.g. `http://immich.lan:2283`, the same
    one its web page uses) and the key, tick **Send each new photo to
    Immich** if you want that, then **Save**. DMS checks the key with Immich
-   and refuses one Immich refuses.
+   and refuses one Immich refuses. **Test** makes the same check without
+   saving anything.
 3. **Send existing photos** queues every photo already in DMS that isn't in
    Immich yet, and tries failed ones again. The card shows how many are
    waiting, sent and failed.
@@ -236,8 +237,16 @@ as sent. Immich takes each photo's date from the photo itself. A key Immich
 refuses stops that photo at once ("Failed" on the card); an unreachable
 Immich or a server error is tried again, up to five times. The key is kept
 like the Claude key: one file beside the database, never shown again, not in
-the database, its backups or on the NAS. Documents tagged `local_only` are
-sent too, since Immich is your own server.
+the database, its backups or on the NAS.
+
+Documents tagged `local_only` are sent too by default, since that tag is
+about Claude and Immich is your own server. Untick **Send photos tagged
+local_only too** to keep them out of Immich; a photo tagged `local_only`
+while it waits in the queue is then dropped from it, not counted as failed.
+
+An Immich served over https with a self-signed certificate needs **Check
+Immich's certificate** unticked; Test says so when that is the problem.
+DMS reaches Immich directly, never through a proxy set in the environment.
 
 ## Restoring into a new container
 

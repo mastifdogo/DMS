@@ -278,6 +278,7 @@
 <div class="card" id="immich" style="max-width:640px">
   <h2>Immich</h2>
   {% if immich_error %}<div class="notice error" role="alert">{{ immich_error }}</div>{% endif %}
+  {% if immich_ok %}<div class="notice ok" role="status">{{ immich_ok }}</div>{% endif %}
   <p>Photos you upload (JPEG, PNG, TIFF, HEIC; never PDFs) can be sent to your Immich photo library too. DMS keeps its own copy.</p>
   <p>{% if immich.ready %}<span class="badge ok">Connected</span> to <code>{{ immich.url }}</code>{% if immich.key_ending %}, key ending in <code>…{{ immich.key_ending }}</code>{% endif %}.
      {% if immich.send_new %}New photos are sent.{% else %}New photos are not sent.{% endif %}
@@ -288,7 +289,12 @@
     <label for="immich-key">{{ "Replace the API key" if immich.key_set else "API key" }}</label>
     <input id="immich-key" name="key" type="password" autocomplete="off" spellcheck="false" {% if not immich.key_set %}placeholder="Made in Immich: Account Settings → API Keys"{% else %}placeholder="Leave empty to keep the saved key"{% endif %}>
     <label class="inline"><input type="checkbox" name="send_new" value="on" {% if immich.send_new %}checked{% endif %}> Send each new photo to Immich</label>
-    <button class="primary" type="submit" title="Check the connection and save">Save</button>
+    <label class="inline"><input type="checkbox" name="send_local_only" value="on" {% if immich.send_local_only %}checked{% endif %}> Send photos tagged <code>local_only</code> too (that tag keeps them from Claude; Immich is your own server)</label>
+    <label class="inline"><input type="checkbox" name="verify_tls" value="on" {% if immich.verify_tls %}checked{% endif %}> Check Immich's certificate (untick for an https address with a self-signed certificate)</label>
+    <div class="toolbar">
+      <button class="primary" type="submit" title="Check the connection and save">Save</button>
+      <button type="submit" formaction="/settings/immich/test" title="Check the address and key with Immich, without saving">Test</button>
+    </div>
   </form>
   {% if immich.key_set %}
   <form method="post" action="/settings/immich/key/remove" onsubmit="return confirm('Remove the Immich API key? Sending new photos stops.')">
