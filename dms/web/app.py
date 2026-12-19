@@ -496,7 +496,7 @@ def create_app() -> FastAPI:
     # in the form body, goes to one file beside the database and is not shown again.
     @app.post("/settings/immich")
     def immich_save(request: Request, url: str = Form(""), key: str = Form(""), send_new: str = Form(""),
-                    conn=Depends(get_conn)):
+                    send_local_only: str = Form(""), verify_tls: str = Form(""), conn=Depends(get_conn)):
         settings = get_settings()
         try:
             clean = immich.clean_url(url) if url.strip() else ""
@@ -507,12 +507,12 @@ def create_app() -> FastAPI:
         if send_new == "on" and not (clean and use_key):
             return settings_view(request, conn, "immich", status_code=400,
                                  immich_error="Enter Immich's address and an API key before switching on sending new photos.")
-        verdict = immich.check(clean, use_key) if clean and use_key else ""
+        verdict = immich.check(clean, use_key, verify_tls == "on") if clean and use_key else ""
         if new_key and verdict and verdict != "ok" and "refused the API key" in verdict:
             return settings_view(request, conn, "immich", status_code=400, immich_error=verdict + " Nothing was saved.")
         if new_key:
             immich.save_key(new_key, settings)
-        immich.save_settings(conn, clean, send_new == "on")
+        immich.save_settings(conn, clean, send_new == "on", send_local_only == "on", verify_tls == "on")
         if not verdict:
             message = "Saved."
         elif verdict == "ok":
@@ -520,6 +520,22 @@ def create_app() -> FastAPI:
         else:
             message = f"Saved, but the check failed: {verdict}"
         return settings_done(request, message, "immich")
+
+    @app.post("/settings/immich/test")
+    def immich_test(request: Request, url: str = Form(""), key: str = Form(""), verify_tls: str = Form(""),
+                    conn=Depends(get_conn)):
+        """Check the address and key as typed, without saving anything."""
+        try:
+            clean = immich.clean_url(url)
+            use_key = immich.clean_key(key) if key.strip() else immich.read_key(get_settings())
+        except immich.InvalidSetting as exc:
+            return settings_view(request, conn, "immich", status_code=400, immich_error=str(exc))
+        if not use_key:
+            return settings_view(request, conn, "immich", status_code=400, immich_error="Enter an API key to test.")
+        verdict = immich.check(clean, use_key, verify_tls == "on")
+        if verdict == "ok":
+            return settings_view(request, conn, "immich", immich_ok=f"Immich at {clean} accepted the key. Nothing was saved yet: press Save.")
+        return settings_view(request, conn, "immich", status_code=502, immich_error=verdict + " Nothing was saved.")
 
     @app.post("/settings/immich/key/remove")
     def immich_key_remove(request: Request, conn=Depends(get_conn)):
